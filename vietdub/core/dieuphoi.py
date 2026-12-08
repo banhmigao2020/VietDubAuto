@@ -1,0 +1,430 @@
+"""Bộ điều phối: hàng chờ, chạy/dừng tiến trình xử lý, thử lại khi lỗi (mục 4–5 bản mô tả).
+
+Chạy trong MỘT luồng riêng. Đây là nơi DUY NHẤT ghi trạng thái. Giao diện web muốn làm gì
+(Tạm dừng, Loại bỏ...) thì gửi lệnh qua goi() và chờ kết quả — không tự ghi trạng thái.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import sys
+import threading
+import time
+from pathlib import Path
+
+from ..util import slugify
+from . import fileops, tientrinh
+from .csdl import NHAN_TRANG_THAI, Kho
+
+log = logging.getLogger("vietdub.dieuphoi")
+
+MAC_DINH = {
+    "quet_moi_giay": 5,                 # bao lâu quét thư mục Video gốc một lần
+    "so_lan_on_dinh": 2,                # dung lượng không đổi qua mấy lần quét thì coi là chép xong
+    "thu_lai_sau_giay": [60, 300, 900], # lỗi tạm thời: tự thử lại sau 1, 5, 15 phút (= tối đa 3 lần)
+    "cong": 5000,
+    "che_do": "that",                   # "gia" = đường ống giả, chỉ dùng để test
+    "cho_tien_trinh_thoat_giay": 15,
+    "nhip_tim_cu_giay": 3,              # tiến trình cũ im lặng quá chừng này giây thì coi là đã chết
+    "thu_chuyen_file_lan": 5,           # file bị khóa: thử lại 5 lần...
+    "thu_chuyen_file_cho_giay": 2,      # ...mỗi lần cách 2 giây
+}
+DUOI_VIDEO_MAC_DINH = [".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm", ".ts"]
+
+# Nút nào được bấm ở trạng thái nào (bảng 5.1 bản mô tả)
+DUOC_PHEP = {
+    "uu_tien": {"cho"},
+    "tam_dung": {"dang_xu_ly"},
+    "tiep_tuc": {"tam_dung"},
+    "loai_bo": {"dang_chep", "cho", "dang_xu_ly", "tam_dung", "loi_thu_lai", "loi_can_xem"},
+    "dua_lai": {"da_loai_bo"},
+    "thu_ngay": {"loi_thu_lai"},
+    "lam_lai": {"loi_can_xem"},
+    "don_dep": {"xong"},
+}
+
+MA_XONG, MA_LOI_TAM, MA_LOI_CAN_XEM = 0, 2, 3
+
+
+def cau_hinh_dieu_phoi(cfg: dict) -> dict:
+    return {**MAC_DINH, **(cfg.get("dieu_phoi") or {})}
+
+
+def nut_duoc_bam(v: dict) -> list[str]:
+    out = [k for k, tt in DUOC_PHEP.items() if v["trang_thai"] in tt]
+    if v.get("da_don"):
+        out = [k for k in out if k != "don_dep"]
+    return out
+
+
+class LoiThaoTac(Exception):
+    def __init__(self, thong_bao: str, ma_http: int = 409):
+        super().__init__(thong_bao)
+        self.thong_bao = thong_bao
+        self.ma_http = ma_http
+
+
+class BoDieuPhoi(threading.Thread):
+    def __init__(self, cfg: dict, kho: Kho):
+        super().__init__(name="vietdub-dieu-phoi", daemon=True)
+        self.cfg = cfg
+        self.dp = cau_hinh_dieu_phoi(cfg)
+        self.kho = kho
+        self.goc: Path = cfg["input_dir"]
+        self.thu_muc_xong = self.goc / "_da_xu_ly"
+        self.thu_muc_loai_bo = self.goc / "_da_loai_bo"
+        self.thu_muc_kich_ban: Path = cfg["script_dir"]
+        self.tam: Path = cfg["work_dir"]
+        self.ra: Path = cfg["output_dir"]
+        self.duoi = {e.lower() for e in ((cfg.get("watch") or {}).get("extensions") or DUOI_VIDEO_MAC_DINH)}
+        self._lenh: queue.Queue = queue.Queue()
+        self._dung = threading.Event()
+        self.san_sang = threading.Event()
+        self._proc = None
+        self._proc_id: int | None = None
+        self._da_chet: set[int] = set()            # video mà tiến trình con đã chắc chắn thoát
+        self._kich_thuoc: dict[int, tuple[int, int]] = {}
+        self._quet_ke = 0.0
+        self._lan_thu_file = int(self.dp["thu_chuyen_file_lan"])
+        self._cho_thu_file = float(self.dp["thu_chuyen_file_cho_giay"])
+        self._thu_muc_goi = Path(__file__).resolve().parents[2]   # thư mục chứa gói vietdub
+        for d in (self.thu_muc_xong, self.thu_muc_loai_bo):
+            d.mkdir(parents=True, exist_ok=True)
+
+    # ================= giao tiếp với giao diện web =================
+    def goi(self, hanh_dong: str, vid: int, trang_thai_thay: str | None = None, cho: float = 90) -> dict:
+        if not self.is_alive():
+            raise LoiThaoTac("Bộ điều phối không chạy", 503)
+        hop: dict = {"xong": threading.Event()}
+        self._lenh.put((hanh_dong, vid, trang_thai_thay, hop))
+        if not hop["xong"].wait(cho):
+            raise LoiThaoTac("Quá thời gian chờ bộ điều phối", 504)
+        if "loi" in hop:
+            raise hop["loi"]
+        return hop.get("kq") or {}
+
+    def dung(self) -> None:
+        self._dung.set()
+
+    # ================= vòng lặp chính =================
+    def run(self) -> None:
+        self.kho.nhan_quyen_ghi()
+        self._khoi_phuc()
+        self.san_sang.set()
+        while not self._dung.is_set():
+            try:
+                self._mot_vong()
+            except Exception:
+                log.exception("Lỗi trong vòng điều phối")
+            try:
+                lenh = self._lenh.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            self._thuc_hien(lenh)
+            while True:                       # làm hết các lệnh đang chờ
+                try:
+                    self._thuc_hien(self._lenh.get_nowait())
+                except queue.Empty:
+                    break
+        # Tắt chương trình đúng cách: dừng video đang chạy, đưa về đầu hàng chờ để lần sau làm tiếp
+        if self._proc is not None:
+            vid = self._proc_id
+            self._dung_tien_trinh()
+            self.kho.cap_nhat(vid, trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, pid=None,
+                              ghi_chu="Chương trình đã tắt khi đang xử lý — sẽ làm tiếp từ điểm đã lưu")
+
+    def _mot_vong(self) -> None:
+        now = time.time()
+        self._theo_doi_tien_trinh()
+        if now >= self._quet_ke:
+            self._quet()
+            self._quet_ke = now + float(self.dp["quet_moi_giay"])
+        self._den_gio_thu_lai(now)
+        self._bat_dau_tiep(now)
+
+    # ================= khởi động lại sau khi tắt =================
+    def _khoi_phuc(self) -> None:
+        for v in self.kho.tat_ca_ghi():
+            if v["trang_thai"] == "dang_xu_ly":
+                self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, pid=None,
+                                  ghi_chu="Chương trình bị tắt khi đang xử lý — sẽ làm tiếp từ điểm đã lưu")
+                log.info("Khôi phục: '%s' về đầu hàng chờ", v["ten_file"])
+
+    # ================= hàng chờ =================
+    def _vi_tri_dau(self) -> float:
+        ds = [v["vi_tri"] for v in self.kho.tat_ca_ghi() if v["trang_thai"] == "cho" and v["vi_tri"] is not None]
+        return min(ds) if ds else 0.0
+
+    def _vi_tri_cuoi(self) -> float:
+        ds = [v["vi_tri"] for v in self.kho.tat_ca_ghi() if v["vi_tri"] is not None]
+        return max(ds) if ds else 0.0
+
+    def _thu_muc_cua(self, v: dict) -> Path:
+        return self.tam / v["thu_muc_tam"]
+
+    # ================= quét thư mục Video gốc =================
+    def _quet(self) -> None:
+        try:
+            files = [p for p in self.goc.iterdir()
+                     if p.is_file() and p.suffix.lower() in self.duoi and not p.name.startswith(("~", "."))]
+        except FileNotFoundError:
+            return
+        theo_ten = {v["ten_file"]: v for v in self.kho.tat_ca_ghi()}
+        co_mat = set()
+        for p in sorted(files, key=lambda x: (x.stat().st_mtime, x.name)):
+            co_mat.add(p.name)
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            v = theo_ten.get(p.name)
+            if v is None:
+                vid = self.kho.them(p.name)
+                self.kho.cap_nhat(vid, thu_muc_tam=f"{slugify(p.stem)}_{vid}")
+                self._kich_thuoc[vid] = (size, 0)
+                log.info("Thấy video mới: %s", p.name)
+                continue
+            tt = v["trang_thai"]
+            if tt == "dang_chep":
+                cu, n = self._kich_thuoc.get(v["id"], (-1, 0))
+                n = n + 1 if size == cu else 0
+                self._kich_thuoc[v["id"]] = (size, n)
+                if n >= int(self.dp["so_lan_on_dinh"]):
+                    self._kich_thuoc.pop(v["id"], None)
+                    self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1)
+            elif tt == "xong" and v["goc_chua_chuyen"]:
+                try:
+                    fileops.chuyen_vao(p, self.thu_muc_xong, lan=1)
+                    self.kho.cap_nhat(v["id"], goc_chua_chuyen=0, ghi_chu="")
+                except OSError:
+                    pass
+            elif tt in ("xong", "da_loai_bo"):
+                # fen thả lại video đã xong / đã loại bỏ vào Video gốc -> xử lý lại
+                self._kich_thuoc[v["id"]] = (size, 0)
+                self.kho.cap_nhat(v["id"], trang_thai="dang_chep", vi_tri=None, so_lan_thu=0, loi="",
+                                  da_don=0, ten_trong_loai_bo="", ghi_chu="Video được thả lại — sẽ xử lý lại")
+        for ten, v in theo_ten.items():
+            if ten in co_mat:
+                continue
+            if v["trang_thai"] == "dang_chep":       # đang chép thì bị hủy / xóa
+                self.kho.xoa(v["id"])
+                self._kich_thuoc.pop(v["id"], None)
+            elif v["trang_thai"] in ("cho", "tam_dung", "loi_thu_lai"):
+                self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", vi_tri=None,
+                                  loi="Không còn thấy file gốc trong Video gốc (bị xóa, đổi tên hoặc chuyển đi?)")
+
+    # ================= thử lại khi lỗi =================
+    def _den_gio_thu_lai(self, now: float) -> None:
+        for v in self.kho.tat_ca_ghi():
+            if v["trang_thai"] == "loi_thu_lai" and (v["thu_lai_luc"] or 0) <= now:
+                self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, thu_lai_luc=None)
+
+    def _loi_tam_thoi(self, v: dict, thong_bao: str) -> None:
+        cho = list(self.dp["thu_lai_sau_giay"])
+        n = int(v["so_lan_thu"])
+        if n < len(cho):
+            self.kho.cap_nhat(v["id"], trang_thai="loi_thu_lai", so_lan_thu=n + 1,
+                              thu_lai_luc=time.time() + float(cho[n]), loi=thong_bao, pid=None, vi_tri=None)
+            log.warning("'%s' lỗi, sẽ thử lại lần %d/%d sau %s giây: %s", v["ten_file"], n + 1, len(cho), cho[n],
+                        thong_bao)
+        else:
+            self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", pid=None, vi_tri=None,
+                              loi=f"Đã tự thử lại {len(cho)} lần vẫn lỗi. Lỗi gần nhất: {thong_bao}")
+            log.error("'%s' lỗi, đã hết %d lần thử lại: %s", v["ten_file"], len(cho), thong_bao)
+
+    # ================= chạy tiến trình xử lý =================
+    def _doc_json(self, p: Path) -> dict:
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _bat_dau_tiep(self, now: float) -> None:
+        if self._proc is not None:
+            return
+        cho = sorted((v for v in self.kho.tat_ca_ghi() if v["trang_thai"] == "cho"),
+                     key=lambda v: (v["vi_tri"] if v["vi_tri"] is not None else 0, v["id"]))
+        if not cho:
+            return
+        v = cho[0]
+        thu_muc = self._thu_muc_cua(v)
+        if v["id"] not in self._da_chet:
+            td = self._doc_json(thu_muc / "tien_do.json")
+            if td and now - float(td.get("nhip_tim", 0)) < float(self.dp["nhip_tim_cu_giay"]):
+                return      # tiến trình của lần chạy trước có thể còn sống: chờ nó tự thoát hẳn
+        src = self.goc / v["ten_file"]
+        if not src.exists():
+            self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", vi_tri=None,
+                              loi="Không còn thấy file gốc trong Video gốc (bị xóa, đổi tên hoặc chuyển đi?)")
+            return
+        thu_muc.mkdir(parents=True, exist_ok=True)
+        (thu_muc / "ket_qua.json").unlink(missing_ok=True)
+        lenh = [sys.executable, "-m", "vietdub.core.worker", "--config", str(self.cfg["_config_path"]),
+                "--video", str(src), "--thu-muc-tam", str(thu_muc), "--che-do", str(self.dp["che_do"])]
+        self._proc = tientrinh.chay(lenh, thu_muc / "nhat_ky.txt", self._thu_muc_goi)
+        self._proc_id = v["id"]
+        self._da_chet.discard(v["id"])
+        self.kho.cap_nhat(v["id"], trang_thai="dang_xu_ly", pid=self._proc.pid, bat_dau_luc=now, buoc="",
+                          phan_tram=0, loi="", ghi_chu="", vi_tri=None)
+        log.info("Bắt đầu xử lý: %s", v["ten_file"])
+
+    def _theo_doi_tien_trinh(self) -> None:
+        if self._proc is None:
+            return
+        v = self.kho.lay(self._proc_id)
+        if v is None:
+            self._dung_tien_trinh()
+            return
+        thu_muc = self._thu_muc_cua(v)
+        td = self._doc_json(thu_muc / "tien_do.json")
+        if td and (td.get("buoc", v["buoc"]) != v["buoc"] or int(td.get("phan_tram", 0)) != v["phan_tram"]):
+            self.kho.cap_nhat(v["id"], buoc=str(td.get("buoc", "")), phan_tram=int(td.get("phan_tram", 0)))
+        ma = self._proc.poll()
+        if ma is None:
+            return
+        tientrinh.dong_ong(self._proc)
+        self._proc, self._proc_id = None, None
+        self._da_chet.add(v["id"])
+        kq = self._doc_json(thu_muc / "ket_qua.json")
+        thong_bao = str(kq.get("loi") or "")
+        if ma == MA_XONG:
+            self._hoan_tat(v)
+        elif ma == MA_LOI_CAN_XEM:
+            self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", pid=None, loi=thong_bao or "Lỗi không xác định")
+            log.error("'%s' lỗi cần xem: %s", v["ten_file"], thong_bao)
+        else:
+            self._loi_tam_thoi(v, thong_bao or f"Tiến trình xử lý dừng bất thường (mã {ma})")
+
+    def _hoan_tat(self, v: dict) -> None:
+        ghi_chu, chua_chuyen = "", 0
+        src = self.goc / v["ten_file"]
+        if src.exists():
+            try:
+                fileops.chuyen_vao(src, self.thu_muc_xong, self._lan_thu_file, self._cho_thu_file)
+            except OSError as e:
+                chua_chuyen = 1
+                ghi_chu = ("Đã xong, nhưng chưa chuyển được video gốc sang _da_xu_ly (file đang được mở ở "
+                           f"chương trình khác?) — sẽ tự thử lại. Chi tiết: {e}")
+        self.kho.cap_nhat(v["id"], trang_thai="xong", pid=None, buoc="", phan_tram=100, loi="",
+                          ghi_chu=ghi_chu, goc_chua_chuyen=chua_chuyen, xong_luc=time.time(), so_lan_thu=0)
+        log.info("Xong: %s", v["ten_file"])
+
+    def _dung_tien_trinh(self) -> None:
+        if self._proc is None:
+            return
+        tientrinh.giet_cay(self._proc, float(self.dp["cho_tien_trinh_thoat_giay"]))
+        if self._proc_id is not None:
+            self._da_chet.add(self._proc_id)
+        self._proc, self._proc_id = None, None
+
+    # ================= thực hiện lệnh từ giao diện =================
+    def _thuc_hien(self, lenh) -> None:
+        hanh_dong, vid, tt_thay, hop = lenh
+        try:
+            v = self.kho.lay(vid)
+            if v is None:
+                raise LoiThaoTac("Không tìm thấy video này", 404)
+            if hanh_dong not in DUOC_PHEP:
+                raise LoiThaoTac(f"Thao tác không hợp lệ: {hanh_dong}", 400)
+            if (tt_thay and tt_thay != v["trang_thai"]) or hanh_dong not in nut_duoc_bam(v):
+                raise LoiThaoTac("Trạng thái đã thay đổi (hiện là: "
+                                 f"{NHAN_TRANG_THAI.get(v['trang_thai'], v['trang_thai'])}), không làm gì.", 409)
+            hop["kq"] = getattr(self, "_lenh_" + hanh_dong)(v) or {}
+            log.info("Đã %s: %s", hanh_dong, v["ten_file"])
+        except LoiThaoTac as e:
+            hop["loi"] = e
+        except Exception as e:
+            log.exception("Lỗi khi thực hiện %s", hanh_dong)
+            hop["loi"] = LoiThaoTac(f"Lỗi khi thực hiện: {e}", 500)
+        finally:
+            hop["xong"].set()
+
+    def _dung_neu_dang_chay(self, v: dict) -> bool:
+        if self._proc is not None and self._proc_id == v["id"]:
+            self._dung_tien_trinh()
+            return True
+        return False
+
+    def _lenh_uu_tien(self, v: dict):
+        self.kho.cap_nhat(v["id"], vi_tri=self._vi_tri_dau() - 1)
+
+    def _lenh_tam_dung(self, v: dict):
+        self._dung_neu_dang_chay(v)
+        self.kho.cap_nhat(v["id"], trang_thai="tam_dung", pid=None, vi_tri=None,
+                          ghi_chu="Đã tạm dừng — giữ nguyên tiến độ")
+
+    def _lenh_tiep_tuc(self, v: dict):
+        self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, ghi_chu="")
+
+    def _kich_ban_di_kem(self, ten_video: str) -> list[tuple[Path, Path]]:
+        """(nơi đang nằm, nơi cất trong _da_loai_bo) của bảng lời / từ điển / hồ sơ đi kèm video."""
+        goc = Path(ten_video).stem
+        out = []
+        for thu_muc, cat in ((self.goc, self.thu_muc_loai_bo),
+                             (self.thu_muc_kich_ban, self.thu_muc_loai_bo / "kich_ban")):
+            if thu_muc.exists():
+                for f in thu_muc.iterdir():
+                    if f.is_file() and (f.stem == goc or f.name.startswith(goc + ".")) \
+                            and f.suffix.lower() in (".xlsx", ".json", ".txt", ".srt"):
+                        out.append((f, cat))
+        return out
+
+    def _lenh_loai_bo(self, v: dict):
+        dang_chay = self._dung_neu_dang_chay(v)
+        src = self.goc / v["ten_file"]
+        ten_moi = ""
+        if src.exists():
+            try:
+                ten_moi = fileops.chuyen_vao(src, self.thu_muc_loai_bo, self._lan_thu_file, self._cho_thu_file).name
+            except OSError as e:
+                if dang_chay:
+                    self.kho.cap_nhat(v["id"], trang_thai="tam_dung", pid=None, vi_tri=None,
+                                      ghi_chu="Loại bỏ không được nên đã tạm dừng")
+                raise LoiThaoTac("Không chuyển được video gốc (file đang được chép hoặc đang mở ở chương trình "
+                                 f"khác). Thử lại sau. Chi tiết: {e}", 409)
+            for f, cat in self._kich_ban_di_kem(v["ten_file"]):
+                try:
+                    fileops.chuyen_vao(f, cat, 1, 0)
+                except OSError as e:
+                    log.warning("Không chuyển được %s: %s", f.name, e)
+        fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
+        self._kich_thuoc.pop(v["id"], None)
+        self.kho.cap_nhat(v["id"], trang_thai="da_loai_bo", ten_trong_loai_bo=ten_moi, vi_tri=None, pid=None,
+                          buoc="", phan_tram=0, so_lan_thu=0, thu_lai_luc=None,
+                          ghi_chu="" if ten_moi else "Không thấy file gốc — chỉ xóa dữ liệu tạm")
+
+    def _lenh_dua_lai(self, v: dict):
+        src = self.thu_muc_loai_bo / (v["ten_trong_loai_bo"] or v["ten_file"])
+        if not src.exists():
+            raise LoiThaoTac("Không thấy video trong _da_loai_bo (đã bị xóa hoặc chuyển đi?)", 409)
+        dich = self.goc / v["ten_file"]
+        if dich.exists():
+            raise LoiThaoTac("Trong Video gốc đã có file trùng tên", 409)
+        fileops.chuyen_toi(src, dich, self._lan_thu_file, self._cho_thu_file)
+        goc = Path(v["ten_file"]).stem
+        for thu_muc, ve in ((self.thu_muc_loai_bo, self.goc),
+                            (self.thu_muc_loai_bo / "kich_ban", self.thu_muc_kich_ban)):
+            if thu_muc.exists():
+                for f in thu_muc.iterdir():
+                    if f.is_file() and f.name.startswith(goc + ".") and f.suffix.lower() in (".xlsx", ".json",
+                                                                                         ".txt", ".srt"):
+                        try:
+                            fileops.chuyen_toi(f, ve / f.name, 1, 0)
+                        except OSError as e:
+                            log.warning("Không đưa lại được %s: %s", f.name, e)
+        self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
+                          ghi_chu="", ten_trong_loai_bo="", da_don=0)
+
+    def _lenh_thu_ngay(self, v: dict):
+        self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, thu_lai_luc=None)
+
+    def _lenh_lam_lai(self, v: dict):
+        fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
+        self._da_chet.add(v["id"])
+        self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
+                          ghi_chu="", buoc="", phan_tram=0, thu_lai_luc=None)
+
+    def _lenh_don_dep(self, v: dict):
+        fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
+        self.kho.cap_nhat(v["id"], da_don=1)

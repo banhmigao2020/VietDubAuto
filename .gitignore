@@ -43,3 +43,8 @@ Thumbs.db
 desktop.ini
 ~$*
 *.zip
+
+# Kết quả test
+ket_qua_tam/
+ket_qua.xml
+.pytest_cache/
