@@ -126,6 +126,8 @@ def uoc_con_lai(v: dict, cfg: dict, lich_su: dict[str, float]) -> float | None:
 
 
 def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
+    from .web_dich_ai import KHUNG_AI, gan_dich_ai
+    gan_dich_ai(app, cfg)
     cfg_path = Path(cfg["_config_path"])
 
     @app.get("/")
@@ -134,7 +136,7 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
 
     @app.get("/cai_dat")
     def trang_cai_dat():
-        return TRANG_CAI_DAT.replace("__PHIEN_BAN__", PHIEN_BAN)
+        return TRANG_CAI_DAT.replace("__PHIEN_BAN__", PHIEN_BAN).replace("</html>", KHUNG_AI + "</html>")
 
     @app.get("/nhat_ky")
     def trang_nhat_ky():
@@ -293,7 +295,7 @@ color:#222;text-decoration:none;display:inline-block}.nut:hover{background:#f3f3
 table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border-bottom:1px solid #e3e3e3;padding:6px 8px;
 text-align:left;vertical-align:top;font-size:14px}th{background:#f3f3f3}.gc{color:#666;font-size:12px}
 .loi{color:#b00020}.tt{font-weight:600;white-space:nowrap}.dang_xu_ly{color:#0b5cad}.xong{color:#1b7f3a}
-.cho_ban_dich{color:#8a5a00}.loi_can_xem,.loi_thu_lai{color:#b00020}.da_loai_bo{color:#888}
+.cho_ban_dich{color:#8a5a00}.dang_dich_ai{color:#6a3fb5}.loi_can_xem,.loi_thu_lai{color:#b00020}.da_loai_bo{color:#888}
 .vd{background:#fff7e0;border:1px solid #f0d58a;padding:8px;margin:10px 0}.thanh{height:6px;background:#e7eef8;
 border-radius:3px;margin-top:3px;width:140px}.thanh>div{height:6px;background:#0b5cad;border-radius:3px}"""
 
@@ -315,13 +317,15 @@ const HQ={uu_tien:'Đưa video này lên chạy ngay sau video đang xử lý?',
 tiep_tuc:'Đưa video về cuối hàng chờ, làm tiếp từ chỗ đã lưu?',loai_bo:'Loại bỏ video này? Video gốc (và file đi kèm) được cất vào Video gốc\\\\_da_loai_bo — không xóa vĩnh viễn.',
 dua_lai:'Đưa video về hàng chờ, xử lý lại từ đầu?',thu_ngay:'Thử lại ngay?',lam_lai:'Làm lại từ đầu? Dữ liệu tạm bị xóa, chạy lại cả quét chữ (bản dịch đã dùng được trả về để tự nhận lại).',
 don_dep:'Xóa dữ liệu tạm của video này? Không đụng video thành phẩm; sau đó chỉ còn "Làm lại từ đầu".',
-long_tieng_lai:'Lồng tiếng lại? Giữ quét chữ, đọc thêm bản dịch mới trong 2. Da dich, làm lại giọng và ghép video.'};
+long_tieng_lai:'Lồng tiếng lại? Giữ quét chữ, đọc thêm bản dịch mới trong 2. Da dich, làm lại giọng và ghép video.',
+dich_ai:'Gửi AI dịch video này? (AI chọn ở Cài đặt → Dịch bằng AI; tốn vài trăm tới vài nghìn đồng/tập.) Câu fen đã dịch được giữ nguyên. Dịch xong tự lồng tiếng.',
+dung_ai:'Dừng AI? Video về "Chờ bản dịch", fen dịch tay như thường. Phần AI đã dịch được giữ, bấm lại "Dịch bằng AI" thì dịch tiếp, không tốn tiền phần cũ.'};
 const pt=g=>g==null?'':(g<60?'< 1 phút':`~${Math.round(g/60)} phút`);
 async function tai(){try{
  const r=await (await fetch('/api/video')).json(),cl=await (await fetch('/api/con_lai')).json();
  document.getElementById('ds').innerHTML=r.danh_sach.map(v=>`<tr><td>${v.ma_phim}</td>
-  <td><a href="/video/${v.id}">${e(v.ten_file)}</a>${['xong','cho_ban_dich'].includes(v.trang_thai)?`<br><a href="/video/${v.id}"><small>✎ Sửa / dán bản dịch</small></a>`:''}</td>
-  <td class="tt ${v.trang_thai}">${e(v.nhan)}${v.trang_thai=='dang_xu_ly'?`<br><small>${e(v.buoc)} ${v.phan_tram}%${cl[v.id]!=null?' · còn '+pt(cl[v.id]):''}</small><div class="thanh"><div style="width:${v.phan_tram}%"></div></div>`:''}</td>
+  <td><a href="/video/${v.id}">${e(v.ten_file)}</a>${['xong','cho_ban_dich','dang_dich_ai'].includes(v.trang_thai)?`<br><a href="/video/${v.id}"><small>✎ Sửa / dán bản dịch</small></a>`:''}</td>
+  <td class="tt ${v.trang_thai}">${e(v.nhan)}${['dang_xu_ly','dang_dich_ai'].includes(v.trang_thai)&&v.buoc?`<br><small>${e(v.buoc)} ${v.phan_tram}%${cl[v.id]!=null?' · còn '+pt(cl[v.id]):''}</small><div class="thanh"><div style="width:${v.phan_tram}%"></div></div>`:''}</td>
   <td>${v.loi?`<div class="loi">${e(v.loi)}</div>`:''}<div class="gc">${e(v.ghi_chu)}</div></td>
   <td>${v.nut.map(n=>`<button class="nut" onclick="bam(${v.id},'${n.ma}','${v.trang_thai}')">${e(n.nhan)}</button>`).join('')}</td></tr>`).join('')
   ||'<tr><td colspan="5" class="gc">Chưa có video nào. Thả video vào thư mục Video gốc.</td></tr>';

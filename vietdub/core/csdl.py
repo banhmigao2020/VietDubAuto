@@ -15,6 +15,7 @@ NHAN_TRANG_THAI = {
     "cho": "Trong hàng chờ",
     "dang_xu_ly": "Đang xử lý",
     "cho_ban_dich": "Chờ bản dịch",
+    "dang_dich_ai": "Đang dịch bằng AI",
     "tam_dung": "Đã tạm dừng",
     "loi_thu_lai": "Lỗi — sẽ thử lại",
     "loi_can_xem": "Lỗi — cần xem",

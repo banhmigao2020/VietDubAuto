@@ -332,6 +332,10 @@ là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai n
 
 ## 11. Dịch bằng Groq — TẠM HOÃN (08/12 chiều)
 
+> **09/12: thay bằng "Dịch bằng AI, song song với dịch thủ công" (GĐ2 phần 2.5, xem `docs/GD2_ke_hoach.md`).**
+> Dịch thủ công vẫn là cách mặc định; AI (Claude / ChatGPT / DeepSeek / Gemini) là lựa chọn thêm, fen bật cho từng
+> video hoặc cho mọi video mới. Phần dưới giữ để đối chiếu.
+
 > Dịch ngoài (mục 8) là quy trình chính. Thiết kế dưới đây giữ lại để làm sau, khi muốn VietDub tự dịch. Công cụ
 > thử nguồn dịch (`THU_MODEL.bat`, 4 nguồn) và nhánh `gd2-1c-chuyen-huong` (tự chuyển model khi quá tải) giữ nguyên
 > để phát triển tiếp.

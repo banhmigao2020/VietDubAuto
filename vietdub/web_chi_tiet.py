@@ -266,16 +266,16 @@ async function tai(){
  if(!j.ok){document.getElementById('ten').textContent='Video #'+VID;tb(j.loi);setTimeout(tai,5000);return}
  const dang=(D&&D.trang_thai)!==j.trang_thai||!D;D=j;
  document.getElementById('ten').textContent=`${j.ma_phim} · ${j.ten_file}`;
- document.getElementById('tt').textContent=j.trang_thai=='dang_xu_ly'?`Đang xử lý: ${j.buoc} ${j.phan_tram}%`:({cho:'Trong hàng chờ',cho_ban_dich:'Chờ bản dịch',xong:'Xong',loi_can_xem:'Lỗi — cần xem',loi_thu_lai:'Lỗi — sẽ thử lại',tam_dung:'Đã tạm dừng'})[j.trang_thai]||j.trang_thai;
+ document.getElementById('tt').textContent=j.trang_thai=='dang_xu_ly'?`Đang xử lý: ${j.buoc} ${j.phan_tram}%`:j.trang_thai=='dang_dich_ai'?`${j.buoc||'Đang dịch bằng AI'} ${j.phan_tram}%`:({cho:'Trong hàng chờ',cho_ban_dich:'Chờ bản dịch',xong:'Xong',loi_can_xem:'Lỗi — cần xem',loi_thu_lai:'Lỗi — sẽ thử lại',tam_dung:'Đã tạm dừng'})[j.trang_thai]||j.trang_thai;
  const n=j.cau.length,chua=j.cau.filter(c=>!c.vi).length,cat=j.cau.filter(c=>c.cat>0).length,nh=j.cau.filter(c=>c.toc_do&&c.toc_do>=1.2).length;
  document.getElementById('tom').textContent=`${n} câu · chưa dịch ${chua} · cắt đuôi ${cat} · đọc nhanh ${nh}`;
  document.getElementById('ghi').textContent=(j.loi?j.loi+' ':'')+(j.ghi_chu||'');
- document.getElementById('hop_dan').style.display=j.trang_thai=='cho_ban_dich'?'block':'none';
+ document.getElementById('hop_dan').style.display=['cho_ban_dich','dang_dich_ai'].includes(j.trang_thai)?'block':'none';
  const x=document.getElementById('xem');x.style.display=j.co_thanh_pham?'inline-block':'none';x.href=`/api/video/${VID}/thanh_pham`;
  document.getElementById('excel').href=`/api/video/${VID}/excel`;
- const sua_duoc=['xong','cho_ban_dich'].includes(j.trang_thai);document.getElementById('luu').style.display=sua_duoc?'inline-block':'none';
+ const sua_duoc=['xong','cho_ban_dich','dang_dich_ai'].includes(j.trang_thai);document.getElementById('luu').style.display=sua_duoc?'inline-block':'none';
  if(dang||!document.activeElement||document.activeElement.tagName!='TEXTAREA')ve();nut();
- setTimeout(tai,['dang_xu_ly','cho'].includes(j.trang_thai)?3000:10000);
+ setTimeout(tai,['dang_xu_ly','cho','dang_dich_ai'].includes(j.trang_thai)?3000:10000);
 }
 tai();
 </script></html>"""
