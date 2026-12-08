@@ -1,0 +1,399 @@
+# VietDubAuto — Bản mô tả GĐ0 (bản làm lại)
+
+> **Trạng thái:** BẢN NHÁP — chờ fen duyệt. Chưa có dòng code nào được viết theo bản này.
+> **Ngày lập:** 08/12/2026 · **Bản gốc để so sánh:** commit "Bản gốc v15".
+> Mọi chỗ ghi **[CHỜ FEN CHỐT]** là việc cần fen quyết trước khi bắt đầu GĐ1 (tổng hợp ở mục 16).
+
+---
+
+## 1. Mục đích
+
+VietDubAuto: thả video phim Trung Quốc vào thư mục `Video gốc` → công cụ **tự động** lấy lời Trung, dịch sang
+tiếng Việt, lồng tiếng bằng giọng mẫu của fen, che phụ đề Trung bằng phụ đề Việt → xuất vào `Video thành phẩm`.
+
+Bản làm lại này giữ lại các phần xử lý chính đang chạy được (quét chữ, nghe tiếng, dịch, tạo giọng, trộn âm,
+phụ đề, ghép video) và **viết lại toàn bộ phần điều phối, trạng thái, hàng chờ, giao diện**, vì đó là nơi sinh ra
+hầu hết lỗi ở các bản v1–v15.
+
+## 2. Những gì đã chốt (08/12/2026)
+
+| # | Quyết định |
+|---|---|
+| 1 | Nút **"Loại bỏ"** chuyển video gốc sang `Video gốc\_da_loai_bo`, không bao giờ tự chạy lại |
+| 2 | Lỗi thì **tự thử lại tối đa 3 lần** rồi dừng hẳn, chờ fen xem |
+| 3 | **Bỏ chế độ chạy CMD**, chỉ còn một cách chạy: giao diện web |
+| 4 | Dùng kho GitHub riêng tư `banhmigao2020/VietDubAuto` để lưu code và chạy test tự động trên Windows |
+| 5 | Thêm tính năng **nhập file Excel đã dịch từ công cụ khác** |
+| 6 | Dịch bằng Groq theo **3 lượt có Hồ sơ phim** (bối cảnh, thời đại, nhân vật, xưng hô) |
+
+## 3. Nguyên tắc làm việc (bắt buộc, áp dụng cho mọi giai đoạn)
+
+1. **Mô tả trước, code sau.** Mọi hành vi (nút, trạng thái, hệ quả phụ) phải có trong file này và được fen duyệt.
+2. **Một thay đổi một lần.** Không gộp đổi kiến trúc với thêm tính năng trong cùng một bản.
+3. **Không nói "chạy được" khi chưa có test đúng tình huống đó.** Trả lời bằng kết quả chạy thật.
+4. **Không gửi bản nào chưa qua bộ test tự động** (mục 13) trên máy Windows của GitHub.
+5. **Fen chưa đồng ý thì không sửa gì.**
+6. Mỗi bản gửi kèm: số phiên bản, danh sách thay đổi, kết quả test.
+7. Trả lời ngắn: kết luận trước → fen cần làm gì → giải thích sau.
+
+## 4. Kiến trúc mới
+
+### 4.1 Một chương trình, một cách chạy
+- Mở `VietDub.bat` → chương trình chạy giao diện web và bộ điều phối trong **cùng một tiến trình**, trình duyệt tự mở.
+- **Chống chạy 2 bản:** chương trình giữ cổng mạng `127.0.0.1:5000`. Mở lần 2 thấy cổng đã bị giữ bởi VietDub
+  → chỉ mở trình duyệt tới bản đang chạy rồi thoát. Cổng mạng tự nhả ngay khi chương trình tắt (kể cả tắt ngang),
+  nên **không còn file khóa nào có thể bị sót lại** (khác hẳn lỗi "đang có tiến trình khác theo dõi" của bản cũ).
+- Cổng bị chương trình khác chiếm → báo rõ và cho đổi cổng trong Cài đặt.
+
+### 4.2 Một nơi giữ trạng thái
+- Toàn bộ hàng chờ, trạng thái, số lần thử, lỗi được lưu trong **một file cơ sở dữ liệu SQLite** `_work\vietdub.db`
+  (có sẵn trong Python, không cài thêm).
+- **Chỉ bộ điều phối được ghi trạng thái.** Giao diện web chỉ *gửi yêu cầu* cho bộ điều phối; tiến trình xử lý
+  video chỉ *báo tiến độ*. Không còn cảnh 3 nơi cùng ghi trạng thái như bản cũ.
+
+### 4.3 Tiến trình xử lý video (worker)
+- Mỗi video chạy trong **một tiến trình con riêng** để có thể dừng ngay bất cứ lúc nào.
+- Tiến trình con chỉ: đọc cấu hình, làm từng bước, ghi kết quả từng bước vào `_work\<mã video>\`,
+  ghi tiến độ vào `progress.json`, thoát với mã kết quả (0 = xong, 2 = lỗi tạm thời, 3 = lỗi cần người xem).
+- Bộ điều phối đọc mã thoát để quyết định trạng thái tiếp theo.
+- Dừng tiến trình con: tắt cả cây tiến trình (kể cả ffmpeg), **chờ thoát hẳn** rồi mới đụng tới file.
+
+### 4.4 Những phần giữ lại / viết lại
+
+| Giữ lại (chỉ sửa nhỏ) | Viết lại hoàn toàn |
+|---|---|
+| `ocr.py`, `asr.py`, `translate.py` (đổi prompt + model), `tts.py`, `dub.py` (sửa xếp lịch đặt giọng), `subs.py`, `merge.py` (sửa gộp câu trùng), `ffmpeg_tools.py`, `script_io.py` (mở rộng Excel) | `watcher.py`, `state.py`, phần điều phối trong `main.py`, phần quản lý video trong `webui.py`, giao diện bảng điều khiển |
+
+## 5. Trạng thái video và nút bấm
+
+### 5.1 Bảng trạng thái
+
+| Trạng thái (hiện trên giao diện) | Ý nghĩa | Nút |
+|---|---|---|
+| **Đang chép vào** | File chưa chép xong (dung lượng còn thay đổi) | ✖ Loại bỏ |
+| **Trong hàng chờ (#n)** | Chờ tới lượt, n = số thứ tự | ⬆ Ưu tiên · ✖ Loại bỏ |
+| **Đang xử lý** (bước, %) | Đang chạy | ⏸ Tạm dừng · ✖ Loại bỏ |
+| **Đã tạm dừng** | Đứng yên, giữ tiến độ, **không chiếm lượt** | ▶ Tiếp tục · ✖ Loại bỏ |
+| **Lỗi — sẽ thử lại (lần k/3, lúc hh:mm)** | Tự thử lại sau 1, 5, 15 phút | ↻ Thử ngay · ✖ Loại bỏ |
+| **Lỗi — cần xem** | Đã hết 3 lần hoặc lỗi không thể tự khỏi. Hiện lý do + cách xử lý | ↻ Làm lại từ đầu · ✖ Loại bỏ |
+| **Xong** | Đã có video thành phẩm | ▶ Xem · 🗑 Dọn dữ liệu tạm |
+| **Đã loại bỏ** | Video nằm trong `_da_loai_bo` | ↩ Đưa lại hàng chờ |
+
+Không còn: "Xóa" kiểu cũ, "Thử lại khi đang chạy" (trùng chức năng), "Tạm dừng (chờ)" (gây nhầm).
+
+### 5.2 Tác dụng chính xác của từng nút
+
+| Nút | Làm gì | Hệ quả |
+|---|---|---|
+| ⬆ Ưu tiên | Đưa video lên đầu hàng chờ | Video đang xử lý **không** bị ngắt; video này chạy ngay sau |
+| ⏸ Tạm dừng | Dừng tiến trình, giữ toàn bộ dữ liệu tạm | **Video kế tiếp trong hàng chờ chạy ngay** (≤ 10 giây) |
+| ▶ Tiếp tục | Đưa video về **cuối** hàng chờ | Làm tiếp từ điểm đã lưu (mục 6), không làm lại từ đầu |
+| ✖ Loại bỏ | Dừng nếu đang chạy → xóa dữ liệu tạm → chuyển video gốc (và bảng lời đi kèm nếu có) sang `_da_loai_bo` | Video kế tiếp chạy ngay (≤ 10 giây). **Không xóa vĩnh viễn** file gốc của fen |
+| ↩ Đưa lại hàng chờ | Chuyển video từ `_da_loai_bo` về `Video gốc` | Vào cuối hàng chờ, xử lý từ đầu |
+| ↻ Thử ngay | Bỏ thời gian chờ, đưa lên **đầu** hàng chờ | Làm tiếp từ điểm đã lưu |
+| ↻ Làm lại từ đầu | Xóa dữ liệu tạm, đặt lại số lần thử = 0, đưa vào cuối hàng chờ | Xử lý lại toàn bộ |
+| 🗑 Dọn dữ liệu tạm | Xóa `_work\<mã video>` của video đã xong | Không đụng video thành phẩm |
+
+Mỗi nút có hộp xác nhận ghi rõ hệ quả. Nút bấm khi trạng thái đã đổi (ví dụ video vừa xong) → báo
+"Trạng thái đã thay đổi, không làm gì" thay vì làm sai.
+
+### 5.3 Quy tắc hàng chờ
+- **Mỗi lúc chỉ một video đang xử lý** (máy 16 GB RAM).
+- Video mới được thêm vào **cuối** hàng chờ theo thời điểm phát hiện, **không** theo ngày sửa file.
+- Video được coi là "chép xong" khi dung lượng không đổi qua 2 lần quét liên tiếp (5 giây/lần).
+- Video vừa thả vào **hiện ngay** trên bảng (trạng thái "Đang chép vào"), không phải chờ tới lượt mới hiện.
+- Tắt ngang chương trình khi đang xử lý → lần mở sau, video đó về **đầu** hàng chờ và làm tiếp từ điểm đã lưu.
+- Video thả lại `Video gốc` kèm bảng lời đã sửa (đã có kết quả cũ) → vào hàng chờ, chỉ làm lại phần thay đổi
+  (giữ hành vi tốt của bản cũ).
+
+### 5.4 Thử lại khi lỗi
+- **Lỗi tạm thời** (file đang bị khóa, mất mạng, hết bộ nhớ tạm thời…): tự thử lại sau **1 → 5 → 15 phút**.
+  Hết 3 lần → "Lỗi — cần xem".
+- **Lỗi không thể tự khỏi** (file video hỏng, thiếu giọng mẫu, thiếu ffmpeg, Excel sai cấu trúc…):
+  chuyển thẳng "Lỗi — cần xem", **không** thử lại vô ích.
+- Lỗi của Groq (sai key, hết lượt) **không** làm video lỗi: tự chuyển model khác / Ollama (mục 11.6).
+- Mọi thông báo lỗi bằng tiếng Việt, gồm: chuyện gì xảy ra · ở bước nào · fen nên làm gì.
+
+## 6. Lưu tiến độ (để Tạm dừng / tắt ngang không mất công)
+
+| Bước | Điểm lưu |
+|---|---|
+| Kiểm tra video | Cả bước (nhanh) |
+| Quét chữ Trung (OCR) | **Mỗi đoạn 60 giây phim** (bản cũ: dừng là quét lại từ đầu) |
+| Nghe tiếng (ASR) | Mỗi đoạn |
+| Hồ sơ phim | Cả bước |
+| Dịch | Từng câu (đã có) |
+| Tạo giọng | Từng câu (đã có) |
+| Trộn âm, ghép video | Làm lại cả bước (nhanh, an toàn hơn lưu dở) |
+
+## 7. An toàn file trên Windows (nguyên nhân lỗi WinError 32 cũ)
+1. Chỉ di chuyển / xóa file khi **mọi** tiến trình có thể đang mở nó đã thoát hẳn.
+2. Gặp "file đang được tiến trình khác dùng" → chờ 2 giây, thử lại tối đa 5 lần, rồi mới báo lỗi tạm thời.
+3. Mọi file đang ghi dở dùng tên tạm (`*.dang_ghi`), ghi xong mới đổi tên → không bao giờ có file nửa vời.
+4. Chỉ xóa bên trong `_work\`. Không bao giờ xóa trong `Video gốc`, `Video thành phẩm` (chỉ di chuyển).
+5. Đường dẫn có dấu tiếng Việt và khoảng trắng phải chạy được (có test riêng).
+
+## 8. Nhập lời thoại từ bên ngoài (Excel / SRT)
+
+### 8.1 Ba cách nhập
+- **Cách A — "khứ hồi" (khuyến nghị):**
+  1. Bật chế độ **"Chỉ tách lời"** cho video (công tắc trên giao diện).
+  2. VietDub quét chữ + nghe tiếng, **không dịch**, xuất `TenPhim.xlsx` vào `Video thành phẩm` gồm ID, thời gian,
+     TIENG_TRUNG, cột **SO_TIENG_TOI_DA** đã tính sẵn, cột TIENG_VIET để trống.
+  3. Fen dịch bằng công cụ khác, **chỉ điền cột TIENG_VIET** (không đổi ID, thời gian, số dòng).
+  4. Đặt file vào `Video gốc\kich_ban\TenPhim.xlsx` → VietDub kiểm tra file → lồng tiếng.
+  Thời gian do chính VietDub đo trên video → khớp hoàn toàn với hộp che phụ đề và lúc nhân vật mở miệng.
+- **Cách B — Excel ngoài tự có thời gian:** nhận được; thời gian được đối chiếu với mốc VietDub đo trên video,
+  câu nào lệch quá 0,5 giây bị liệt kê trong báo cáo.
+- **Cách C — file phụ đề `.srt` tiếng Việt** từ phần mềm khác: đặt `TenPhim.vi.srt` cạnh video, VietDub đổi
+  sang dạng Excel chuẩn rồi xử lý như cách B.
+
+Với cách B, C: VietDub vẫn quét chữ Trung trên hình để biết chỗ đặt hộp che.
+
+### 8.2 Excel chuẩn (sheet `LOI_THOAI`, dòng 1 là tiêu đề)
+
+| Cột | Bắt buộc | Định dạng / ý nghĩa |
+|---|---|---|
+| ID | Có | Số nguyên, không trùng. Không đổi khi dịch |
+| BAT_DAU | Có | `00:01:23,450` (giờ:phút:giây,mili) |
+| KET_THUC | Có | Như trên, lớn hơn BAT_DAU |
+| TIENG_TRUNG | Nên có | Đối chiếu, chống lặp, che phụ đề |
+| TIENG_VIET | Có | Chữ hiện trên phụ đề |
+| LOI_DOC | Không | Câu để lồng tiếng nếu muốn khác phụ đề (ví dụ ngắn hơn). Trống = đọc TIENG_VIET |
+| NHAN_VAT | Nên có | Người nói (tên Hán-Việt), giúp xưng hô đúng |
+| THOAI_TU / THOAI_DEN | Không | Lúc miệng bắt đầu / thôi nói. Trống = VietDub tự đo |
+| SO_TIENG_TOI_DA | Không | VietDub tự điền khi xuất; chỉ để tham khảo |
+| LONG_TIENG | Không | `KHONG` = chỉ hiện phụ đề, không đọc (biển hiệu, bài hát) |
+| GHI_CHU | Không | VietDub bỏ qua |
+
+Các cột của bản cũ (`BAT_DAU_GIAY`, `KET_THUC_GIAY`, `BBOX_*`, `NGUON`, `CO_CHE`…) vẫn đọc được.
+
+### 8.3 Quy tắc viết lời Việt (máy đọc nguyên văn từng chữ)
+- Một dòng = một người nói. Hai người trong một dòng → tách thành hai dòng.
+- Không ngoặc, không "(cười)", không "A:" đầu câu, không emoji, không viết tắt.
+- Số viết bằng chữ: "ba trăm lượng", "năm Thiên Bảo thứ mười".
+- Kết câu bằng `.` `?` `!`; dấu `...` chỉ dùng khi thật sự ngập ngừng.
+- Từ lặp trong tiếng Trung (好好好, 对对对) dịch **một lần**, trừ khi lặp mang nghĩa.
+- Không vượt SO_TIENG_TOI_DA.
+- Phụ đề: tối đa 42 ký tự/dòng, 2 dòng, tối đa 17 ký tự/giây (theo chuẩn phụ đề tiếng Việt của Netflix).
+
+### 8.4 Bộ kiểm tra file khi nhập
+- **Lỗi nặng → không chạy, báo từng dòng:** thiếu cột bắt buộc, thiếu thời gian, KET_THUC ≤ BAT_DAU,
+  ID trùng, thời gian hai dòng chồng nhau quá 0,3 giây, file đang mở trong Excel (bị khóa).
+- **Cảnh báo → vẫn chạy, ghi báo cáo:** quá số tiếng, còn chữ Hán, có ngoặc/ký tự lạ, dòng trùng nội dung,
+  số viết bằng chữ số.
+- Kết quả kiểm tra hiện trên giao diện + lưu `TenPhim.kiem_tra.xlsx` (cột "Lỗi" tô đỏ / "Cảnh báo" tô vàng).
+
+## 9. Khớp thời gian tiếng Việt với tiếng Trung
+
+### 9.1 Đo bằng số tiếng, không đếm ký tự
+Một chữ Hán = một âm tiết; tiếng Việt cũng đơn âm tiết. Vì vậy **"số tiếng"** (số chữ cách nhau bởi dấu cách)
+là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai nhiều ("nghiêng" 7 ký tự nhưng chỉ 1 tiếng).
+
+### 9.2 Công thức
+`SO_TIENG_TOI_DA = làm tròn xuống( thời lượng nói × tốc độ giọng fen × 1,1 )`
+- **Thời lượng nói** = THOAI_DEN − THOAI_TU (lúc miệng nói), không dùng lúc chữ hiện trên hình.
+- **Tốc độ giọng fen** đo thật **một lần** ("Hiệu chuẩn giọng" trong Cài đặt): tạo 20 câu mẫu bằng giọng mẫu,
+  đo số tiếng/giây trung bình. Đổi giọng mẫu → tự đo lại.
+
+### 9.3 Khi câu Việt dài hơn chỗ trống — xử lý theo thứ tự
+1. **Rút gọn chữ trước khi tạo giọng** (nhờ AI, kèm con số tiếng cụ thể).
+2. **Mượn khoảng im lặng phía sau**, chừa tối thiểu 0,15 giây trước câu kế tiếp.
+3. **Mượn tối đa 0,2 giây phía trước** nếu chỗ đó im lặng.
+4. **Tăng tốc nhẹ**, tối đa **1,15 lần** [CHỜ FEN CHỐT: 1,15 hay 1,2], giữ nguyên cao độ.
+5. Vẫn không vừa → **không bao giờ chồng tiếng**. Câu bị đánh dấu "CẦN SỬA" kèm gợi ý câu ngắn hơn.
+   Trong video xuất ra, câu đó được xử lý theo [CHỜ FEN CHỐT]:
+   (a) đọc ở tốc độ tối đa và cắt mờ phần đuôi, hoặc (b) bỏ tiếng câu đó, chỉ hiện phụ đề.
+- **Không làm chậm hình** (phá nhịp phim và hộp che phụ đề).
+- **Câu ngắn hơn chỗ trống:** giữ tốc độ tự nhiên, căn đầu câu theo lúc miệng bắt đầu nói. Không kéo chậm giọng.
+
+## 10. Chống chồng tiếng và lặp tiếng
+
+### 10.1 Bốn nguyên nhân tìm thấy trong code v15
+1. `merge.py`: câu nghe được mà không khớp chữ trên hình bị thêm thành **dòng riêng** → một câu nói bị lồng 2 lần.
+2. `dub.py`: câu tràn vẫn được **cộng đè** lên câu sau → chồng tiếng.
+3. Không có bước **nghe lại** giọng đã tạo → máy đọc thừa/lặp từ cũng không ai biết.
+4. Khoảng thời gian nói của hai câu liền nhau có thể **gối lên nhau**.
+
+### 10.2 Quy trình 7 bước
+1. **Làm sạch bảng câu:** gộp/loại dòng trùng nội dung mà thời gian chồng hoặc cách nhau < 0,5 giây;
+   sửa mốc thời gian chồng nhau (cắt ở điểm giữa).
+2. **Chuẩn hóa chữ để đọc:** số → chữ, bỏ ngoặc và ký tự lạ; từ lặp liền nhau (ví dụ "được được") chỉ giữ khi
+   câu tiếng Trung cũng lặp.
+3. **Tạo giọng rồi nghe lại:** mỗi câu tạo xong → PhoWhisper (bộ nhận dạng tiếng Việt mã nguồn mở của VinAI)
+   nghe lại → so với chữ. Thừa, lặp, thiếu từ, hoặc thời lượng bất thường → tạo lại, tối đa 3 lần, chọn bản đúng nhất.
+   Câu vẫn sai sau 3 lần → "CẦN SỬA". [CHỜ FEN CHỐT: bật mặc định — tốn thêm thời gian, sẽ đo thật ở GĐ2]
+4. **Cắt khoảng lặng thừa** ở đầu và cuối mỗi câu giọng.
+5. **Xếp lịch đặt giọng:** mỗi câu chỉ được nằm trong "cửa sổ" từ lúc bắt đầu tới trước câu sau 0,15 giây;
+   tràn → xử lý theo mục 9.3. Không có ngoại lệ.
+6. **Kiểm tra toàn rãnh giọng sau khi trộn:** tìm đoạn hai giọng chồng nhau (phải = 0), chỗ cuối câu trước
+   lặp đầu câu sau.
+7. **Báo cáo:** liệt kê câu cần xem + lý do; trên giao diện fen **nghe thử từng câu, sửa chữ, bấm "Tạo lại câu này"**
+   → chỉ tạo lại và ghép lại câu đó, không chạy lại cả phim.
+
+## 11. Dịch bằng Groq
+
+### 11.1 Model
+- Chính: **`openai/gpt-oss-120b`** (chính thức). Dự phòng trong Groq: **`openai/gpt-oss-20b`**.
+  Tùy chọn thử: `qwen/qwen3.8-27b` (bản xem trước, có thể bị Groq ngừng bất cứ lúc nào).
+- Model đang cài ở v15 (`llama-3.1-8b-instant`) bị Groq ghi là ngừng từ 16/08/2026 → **bỏ**.
+- Tên model **không gắn chết trong code**: mỗi lần chạy, VietDub hỏi Groq danh sách model còn sống, chọn theo
+  thứ tự ưu tiên trong cấu hình.
+- Trước GĐ2: thử 2 model trên 50 câu thật của fen, fen nghe/đọc rồi chọn. [CHỜ FEN CHỐT]
+
+### 11.2 Lượt 1 — Hồ sơ phim (mỗi phim một lần)
+- AI đọc toàn bộ lời Trung → lập hồ sơ: thể loại · thời đại **kèm bằng chứng** (không đủ bằng chứng thì ghi
+  "không rõ") · nhân vật (tên Trung, Hán-Việt, giới tính, thân phận, tuổi tương đối) · **bảng xưng hô ai gọi ai**
+  · địa danh · chức tước · thuật ngữ.
+- **Tên riêng:** âm Hán-Việt tra bằng máy từ dữ liệu chuẩn Unicode (Unihan); AI chỉ chọn khi chữ có nhiều âm
+  → không bịa tên.
+- Xuất `TenPhim.ho_so.xlsx` (4 sheet: TONG_QUAN, NHAN_VAT, XUNG_HO, THUAT_NGU) vào `Video thành phẩm`.
+  Fen sửa rồi đặt vào `Video gốc\kich_ban\` → lần sau dùng bản của fen. **Bản fen sửa luôn thắng AI.**
+- File `TenPhim.boi_canh.txt` của bản cũ vẫn dùng được (ghi chú tự do, ví dụ "Thời Tống").
+- [CHỜ FEN CHỐT] Lập hồ sơ xong: (a) dịch luôn (tự động hoàn toàn), hay (b) dừng chờ fen duyệt hồ sơ rồi mới dịch.
+
+### 11.3 Lượt 2 — Dịch theo lô 20–30 câu
+- Mỗi lần gửi = **phần cố định** (quy tắc + hồ sơ phim, giữ nguyên từng chữ để Groq lưu đệm — phần lưu đệm
+  không tính vào giới hạn lượt dùng) + **phần thay đổi** (khoảng 5 câu đã dịch trước đó + các câu cần dịch kèm
+  số tiếng tối đa + nhân vật nếu biết).
+- Kết quả bắt buộc dạng JSON; code luôn tự kiểm tra lại, sai thì gửi lại.
+- `reasoning_effort` để mức thấp để tiết kiệm token.
+
+### 11.4 Lượt 3 — Soát (code làm, không đoán)
+- Đếm số tiếng → câu vượt gửi lại riêng kèm con số cụ thể.
+- Đối chiếu xưng hô với bảng XUNG_HO của hồ sơ (theo người nói / người nghe AI đã ghi ra).
+- Bắt chữ Hán còn sót, từ lặp, ngoặc, chữ số.
+
+### 11.5 Prompt
+
+**Prompt 1 — Hồ sơ phim**
+```
+Bạn là trưởng nhóm biên dịch phim Trung Quốc sang tiếng Việt để lồng tiếng.
+Đọc toàn bộ lời thoại tiếng Trung bên dưới và lập HỒ SƠ PHIM. Chưa dịch câu nào.
+1. the_loai: chọn từ [hiện đại, cung đình, gia đấu, quyền thần, giang hồ, tiên hiệp, xuyên không, dân quốc, khác]; được chọn nhiều.
+2. thoi_dai: triều đại/thời kỳ + BẰNG CHỨNG là từ ngữ trong lời thoại (vd 官家 → Tống). Không đủ bằng chứng thì ghi "không rõ", không được đoán.
+3. nhan_vat: ten_trung, ten_han_viet (chọn đúng âm trong BẢNG ÂM HÁN-VIỆT kèm theo), gioi_tinh, than_phan, tuoi_tuong_doi.
+4. xung_ho: [{nguoi_noi, nguoi_nghe, tu_xung, goi_doi_phuong, bang_chung}].
+5. dia_danh, chuc_tuoc, thuat_ngu: [{zh, vi}].
+Chỉ trả về JSON đúng khuôn, không thêm chữ nào khác.
+```
+
+**Prompt 2 — Dịch (phần cố định)**
+```
+Bạn là biên dịch viên lồng tiếng phim Trung Quốc cho khán giả Việt Nam.
+HỒ SƠ PHIM (bắt buộc tuân theo): {ho_so_phim}
+QUY TẮC:
+1. Dịch thoát ý, nói tự nhiên khi đọc thành tiếng; hạn chế ẩn dụ, điển tích — nói thẳng ý thật.
+2. Giọng văn đúng thể loại/thời đại trong hồ sơ: hiện đại không dùng từ cổ; cổ trang không dùng từ hiện đại;
+   xuyên không làm theo ghi chú trong hồ sơ.
+3. Xác định người nói và người nghe từ ngữ cảnh, dùng đúng bảng xung_ho. Cặp chưa có trong bảng:
+   suy theo thân phận và tuổi, rồi giữ nhất quán.
+4. Tên người, địa danh, chức tước: viết ĐÚNG như hồ sơ.
+5. Mỗi câu không vượt so_tieng_toi_da (số chữ cách nhau bởi dấu cách); thiếu chỗ thì bỏ từ đệm, giữ ý chính.
+6. Từ lặp trong tiếng Trung (好好好, 对对对): dịch một lần, trừ khi lặp mang nghĩa.
+7. Viết cho máy đọc: số viết bằng chữ, không ngoặc, không chú thích, không viết tắt, không ghi tên người nói.
+8. Không sót chữ Hán. Đủ mọi id, đúng thứ tự, không gộp hay tách câu.
+Chỉ trả về JSON: {"lines":[{"id":"","nguoi_noi":"","nguoi_nghe":"","vi":""}]}
+```
+Phần thay đổi mỗi lô: các câu đã dịch ngay trước (ngữ cảnh) + `[{id, zh, so_tieng_toi_da, nhan_vat}]`.
+
+**Prompt 3 — Rút gọn**
+```
+Câu id {id} đang {n} tiếng, tối đa {m} tiếng. Viết lại không quá {m} tiếng, giữ ý chính, giữ tên riêng và xưng hô.
+Chỉ trả về JSON: {"id":"","vi":""}
+```
+Prompt 2 cũng dùng được với công cụ dịch bên ngoài (cách A, mục 8.1): dán prompt + file Excel.
+
+### 11.6 Bảng xưng hô mặc định theo thể loại (hồ sơ từng phim luôn được ưu tiên)
+
+| Thể loại | Xưng hô thường gặp |
+|---|---|
+| Cung đình | Vua: trẫm – khanh/ái phi · Quan: thần – bệ hạ/hoàng thượng · Hậu/phi với người dưới: bổn cung · Phi với vua: thần thiếp · Hầu hạ: nô tài/nô tì · Vương gia: bổn vương |
+| Riêng nhà Tống | Vua thường được gọi "quan gia" (官家) |
+| Quyền thần/triều chính | Hạ quan – đại nhân · Thừa tướng: bổn tướng/lão phu |
+| Gia đình cổ trang | Phụ thân/mẫu thân – con/nhi tử/nữ nhi · Phu quân/tướng công – nương tử · Huynh/đệ/tỷ/muội |
+| Giang hồ | Tại hạ – các hạ/huynh đài/cô nương · Tiền bối – vãn bối |
+| Tiên hiệp | Sư tôn/sư phụ – đồ nhi · Đạo hữu · Bổn tọa |
+| Dân quốc | Thiếu soái, đốc quân, tiểu thư, thiếu gia · Tôi – anh/cô |
+| Hiện đại | Tôi/anh/em/cậu/mày–tao theo tuổi và mức thân · Cấp trên: sếp, hoặc chức danh + họ |
+| Xuyên không | Độc thoại/suy nghĩ: kiểu hiện đại · Đối thoại: kiểu cổ trang · Giữ chỗ phim cố ý chêm từ hiện đại để gây cười |
+
+### 11.7 Giới hạn miễn phí và xử lý
+- Groq miễn phí (gpt-oss-120b): 30 lượt/phút, 1.000 lượt/ngày, 8.000 token/phút, 200.000 token/ngày.
+- VietDub đọc thông số còn lại Groq trả về sau mỗi lần gọi: sắp chạm giới hạn phút → tự chờ; hết lượt ngày →
+  chuyển `gpt-oss-20b` → hết nữa → Ollama.
+- **API key được đọc lại ở mỗi lô** → lưu key trên giao diện có tác dụng ngay, kể cả video đang chạy.
+- Đang dùng Ollama vì Groq lỗi → cứ khoảng 2 phút thử lại Groq, được thì quay về.
+- Giao diện luôn hiện: **"Đang dịch bằng: Groq gpt-oss-120b"** hoặc **"Đang dùng Ollama vì: key sai (401)"**.
+
+## 12. Giao diện
+
+- **Góc trên:** số phiên bản · trạng thái nguồn dịch · nút mở thư mục `Video gốc`.
+- **Bảng điều khiển:** mọi video (kể cả đang chép, trong hàng chờ, đã loại bỏ), cột: số thứ tự, tên, trạng thái,
+  bước hiện tại + %, thời gian còn lại ước tính, nút (mục 5).
+- **Chi tiết video:** từng bước, nhật ký riêng của video đó, bảng "câu cần sửa" (nghe thử, sửa chữ,
+  "Tạo lại câu này"), tải Excel lời thoại / hồ sơ phim.
+- **Nhật ký chung:** như bản cũ.
+- **Cài đặt:** API key (chỉ hiện `gsk_••••1234`) + nút **"Thử key"** · chọn model từ danh sách Groq trả về ·
+  hiệu chuẩn giọng · tốc độ tối đa · bật/tắt nghe lại giọng · cổng mạng.
+- **Dọn dẹp:** như bản cũ.
+
+## 13. Kiểm thử
+
+### 13.1 Test tự động trên GitHub (máy Windows của GitHub, mỗi lần sửa code)
+Dùng video mẫu 10 giây đi kèm + chế độ dịch giả + giọng giả. Không cần API key.
+
+| # | Kịch bản | Kết quả phải đạt |
+|---|---|---|
+| S1 | Chạy trọn 1 video mới tinh | Có video thành phẩm, phụ đề, Excel, báo cáo |
+| S2 | Thả 3 video | Hiện ngay 3 dòng, chạy lần lượt đúng thứ tự thả |
+| S3 | Tạm dừng video đang chạy | Video kế chạy trong ≤ 10 giây; video dừng giữ tiến độ |
+| S4 | Tiếp tục video đã dừng | Làm tiếp từ điểm lưu, không làm lại bước đã xong |
+| S5 | Loại bỏ video đang chạy | Video gốc nằm trong `_da_loai_bo`; video kế chạy ≤ 10 giây; `_work` của nó bị xóa |
+| S6 | Ưu tiên video cuối hàng chờ | Chạy ngay sau video đang xử lý |
+| S7 | Tắt ngang chương trình giữa chừng rồi mở lại | Không báo lỗi khóa; video đó làm tiếp từ điểm lưu |
+| S8 | Mở chương trình lần 2 | Không chạy bản 2, chỉ mở trình duyệt |
+| S9 | Video hỏng | "Lỗi — cần xem" ngay, không thử lại |
+| S10 | Lỗi tạm thời giả lập 3 lần | Thử lại 3 lần đúng khoảng cách rồi "Lỗi — cần xem" |
+| S11 | File đang bị khóa khi di chuyển | Chờ và thử lại, không văng lỗi |
+| S12 | Nhập Excel ngoài (đúng / sai từng kiểu) | Kiểm tra báo đúng từng dòng lỗi |
+| S13 | Câu dài hơn chỗ trống | Không có đoạn chồng tiếng nào trong rãnh giọng |
+| S14 | Giọng giả cố tình đọc lặp từ | Bị phát hiện và tạo lại |
+| S15 | Lưu key giữa chừng | Lô dịch kế tiếp dùng key mới |
+| S16 | Đường dẫn có dấu tiếng Việt và khoảng trắng | Chạy bình thường |
+
+### 13.2 `KIEM_TRA.bat` trên máy fen
+Sau mỗi lần cập nhật, fen chạy một lần: in **ĐẠT / LỖI** từng mục (Python, ffmpeg, Ollama, key Groq, model,
+giọng mẫu, mô hình OCR/ASR/TTS, chạy thử video mẫu 10 giây) + số phiên bản. Fen chụp màn hình gửi tui.
+
+## 14. Cập nhật và cấu hình
+- Bản mới đăng ở mục **Releases** trên GitHub dạng zip; fen tải về, chạy `CAP_NHAT.bat`.
+- `CAP_NHAT.bat` chỉ chép đè phần code. **Không bao giờ** đụng `config.yaml` của fen, `bi_mat.yaml`,
+  `Giong mau`, `Video gốc`, `Video thành phẩm`, `_work`.
+- Cấu hình mới: tự thêm mục còn thiếu, giữ nguyên mục fen đã sửa.
+- **API key chuyển sang `bi_mat.yaml`** riêng (không bao giờ lên GitHub). Lần cập nhật đầu tự chuyển key từ
+  `config.yaml` sang và xóa khỏi `config.yaml`.
+
+## 15. Lộ trình
+
+| GĐ | Nội dung | Fen nhận được | Điều kiện qua GĐ sau |
+|---|---|---|---|
+| **GĐ0** | Bản mô tả này | File này | Fen duyệt + chốt các mục ở 16 |
+| **GĐ1** | Lõi mới: một cách chạy, SQLite, hàng chờ, điều phối, tiến trình con, thử lại, an toàn file — chạy với **đường ống giả** | Bảng kết quả test S2–S11, S16 trên Windows của GitHub | Tất cả ĐẠT |
+| **GĐ2** | Gắn lại các bước thật; lưu tiến độ OCR; sửa gộp câu + xếp lịch giọng; nghe lại giọng; Excel ngoài; dịch 3 lượt | `KIEM_TRA.bat` + video mẫu | ĐẠT trên máy fen; S1, S12–S15 ĐẠT |
+| **GĐ3** | Giao diện mới (mục 12) | Bản dùng thật | Fen chạy 2–3 phim thật theo danh sách kiểm tra |
+| **GĐ4** | `CAP_NHAT.bat`, chuyển dữ liệu bản cũ, chuyển key sang `bi_mat.yaml` | Bản phát hành chính thức | Cập nhật từ v15 không mất gì |
+
+Mỗi GĐ: xong → fen kiểm trên máy → mới qua GĐ sau.
+
+## 16. Việc chờ fen chốt
+
+| # | Câu hỏi | Tui đề xuất |
+|---|---|---|
+| Q1 | Tăng tốc giọng tối đa: 1,15 hay 1,2 lần? | 1,15 (tự nhiên hơn) |
+| Q2 | Câu vẫn không vừa sau mọi bước: (a) đọc tốc độ tối đa + cắt mờ đuôi, (b) bỏ tiếng chỉ hiện phụ đề | (b) — không mất phụ đề, không nghe cụt |
+| Q3 | Hồ sơ phim lập xong: (a) dịch luôn, (b) dừng chờ fen duyệt | (a) — giữ đúng tinh thần tự động; fen sửa hồ sơ sau rồi chỉ dịch lại |
+| Q4 | Bật "nghe lại giọng" (PhoWhisper) mặc định? | Bật — đây là cách chặn lỗi "được được" |
+| Q5 | Phụ đề hiện theo TIENG_VIET đầy đủ hay theo LOI_DOC (bản đọc rút gọn)? | TIENG_VIET đầy đủ |
+| Q6 | Thử 2 model Groq trên 50 câu thật trước GĐ2? | Có |
+| Q7 | Một giọng cho mọi nhân vật (như hiện tại); nhiều giọng theo nhân vật để sau GĐ4? | Để sau GĐ4 |
