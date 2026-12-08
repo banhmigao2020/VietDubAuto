@@ -65,7 +65,7 @@ def test_L01_luot_1_that_den_cho_ban_dich(tao_mt):
     _tha_that(mt, ten_b)
     va = mt.cho_tt(ten_a, "cho_ban_dich", 180)
     vb = mt.cho_tt(ten_b, "cho_ban_dich", 180)        # A đang chờ bản dịch không chặn B (S21)
-    assert va["loi"] == "" and [n["ma"] for n in va["nut"]] == ["loai_bo"]
+    assert va["loi"] == "" and [n["ma"] for n in va["nut"]] == ["loai_bo", "dich_ai"]
     assert "1. Can dich" in va["ghi_chu"]
     assert (mt.vgoc / ten_a).exists(), "lượt 1 không được chuyển video gốc đi (lượt 2 còn cần)"
 

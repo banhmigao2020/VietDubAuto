@@ -1,0 +1,130 @@
+"""AI GIẢ để kiểm thử phần dịch bằng AI (2.5) — không cần key thật, không ra mạng.
+
+Một máy chủ HTTP nhỏ trên 127.0.0.1 nói 2 kiểu: kiểu OpenAI (/openai/chat/completions — dùng cho ChatGPT, DeepSeek,
+Gemini) và kiểu Anthropic (/anthropic/messages — Claude). Cách cư xử chọn theo KEY (phần trước dấu '-'):
+  dung    trả đúng                       sai     401 (key sai)
+  het     429 hết tiền (billing)         cham    mỗi lần gọi chờ 'cham_giay' rồi mới trả
+  thieu   lần đầu mỗi lô bỏ sót 1 câu    dai     lần đầu câu 3 dài quá (để bước sửa câu lỗi sửa)
+  loi500  2 lần đầu trả 500              tuchoi  từ chối dịch lô có câu 2
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HO_SO = {"boi_canh": "cổ trang", "the_loai": ["cung đình"], "thoi_dai": "không rõ",
+         "nhan_vat": [{"ten_trung": "陛下", "ten_han_viet": "Bệ hạ", "gioi_tinh": "nam", "than_phan": "hoàng đế"}],
+         "xung_ho": [], "thuat_ngu": []}
+
+
+class AIGia:
+    def __init__(self, vi: dict[int, str], cham_giay: float = 1.5):
+        self.vi = vi
+        self.cham_giay = cham_giay
+        self.cac_lan: list[dict] = []          # mọi lần gọi: kiểu, key, loại yêu cầu, ids
+        self._khoa = threading.Lock()
+        self._da_thieu: set = set()
+        self._da_dai = False
+        self._dem: dict[str, int] = {}
+        ai = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n).decode("utf-8"))
+                if self.path.endswith("/messages"):
+                    kieu, key = "anthropic", self.headers.get("x-api-key", "")
+                    he_thong, nguoi = body.get("system", ""), body["messages"][0]["content"]
+                else:
+                    kieu = "openai"
+                    key = (self.headers.get("Authorization") or "").replace("Bearer ", "")
+                    he_thong, nguoi = body["messages"][0]["content"], body["messages"][1]["content"]
+                ma, noi = ai.tra_loi(kieu, key, body.get("model", ""), he_thong, nguoi)
+                if isinstance(noi, str):                                  # lỗi HTTP
+                    data = json.dumps({"error": {"message": noi}}).encode("utf-8")
+                elif noi.get("__tu_choi__"):
+                    d = ({"content": [], "stop_reason": "refusal", "usage": {"input_tokens": 500, "output_tokens": 0}}
+                         if kieu == "anthropic" else
+                         {"choices": [{"message": {"content": None, "refusal": "Không thể giúp"},
+                                       "finish_reason": "stop"}], "usage": {"prompt_tokens": 500,
+                                                                            "completion_tokens": 0}})
+                    data = json.dumps(d, ensure_ascii=False).encode("utf-8")
+                else:
+                    text = json.dumps(noi, ensure_ascii=False)
+                    if kieu == "anthropic":
+                        d = {"content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+                             "usage": {"input_tokens": 1000, "output_tokens": 400}}
+                    else:
+                        d = {"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                             "usage": {"prompt_tokens": 1000, "completion_tokens": 400}}
+                    data = json.dumps(d, ensure_ascii=False).encode("utf-8")
+                self.send_response(ma)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                if ma == 429:
+                    self.send_header("Retry-After", "0")
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.may_chu = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.may_chu.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.may_chu.server_address[1]}"
+
+    def dong(self) -> None:
+        self.may_chu.shutdown()
+
+    def goc_rieng(self) -> dict:
+        return {"anthropic": self.url + "/anthropic", "openai": self.url + "/openai",
+                "deepseek": self.url + "/openai", "gemini": self.url + "/openai", "groq": self.url + "/openai"}
+
+    def lan(self, loai: str | None = None, key: str | None = None) -> list[dict]:
+        with self._khoa:
+            return [x for x in self.cac_lan if (loai is None or x["loai"] == loai) and (key is None or x["key"] == key)]
+
+    def tra_loi(self, kieu: str, key: str, model: str, he_thong: str, nguoi: str):
+        hv = key.split("-")[0]
+        if "Chưa dịch câu nào" in he_thong:
+            loai, ids = "ho_so", []
+        elif "CẦN SỬA:" in nguoi:
+            loai = "sua"
+            ids = [int(x["id"]) for x in json.loads(nguoi.split("CẦN SỬA:", 1)[1])]
+        elif "CẦN DỊCH:" in nguoi:
+            loai = "dich"
+            ids = [int(x["id"]) for x in json.loads(nguoi.split("CẦN DỊCH:", 1)[1])]
+        else:
+            loai, ids = "thu", []
+        with self._khoa:
+            self.cac_lan.append({"kieu": kieu, "key": key, "model": model, "loai": loai, "ids": ids})
+            self._dem[key] = self._dem.get(key, 0) + 1
+            dem = self._dem[key]
+        if hv == "sai":
+            return 401, "Invalid API key provided"
+        if hv == "het":
+            return 429, "You exceeded your current quota, please check your plan and billing details."
+        if hv == "loi500" and dem <= 2:
+            return 500, "internal error"
+        if hv == "cham":
+            time.sleep(self.cham_giay)
+        if loai == "ho_so":
+            return 200, HO_SO
+        if loai == "thu":
+            return 200, {"vi": "Bệ hạ, thần có việc gấp cần bẩm báo."}
+        if hv == "tuchoi" and loai == "dich" and 2 in ids:
+            return 200, {"__tu_choi__": True}
+        out = []
+        for i in ids:
+            if loai == "dich" and hv == "thieu" and len(ids) > 1 and i == ids[-1] and (key, tuple(ids)) not in self._da_thieu:
+                self._da_thieu.add((key, tuple(ids)))
+                continue
+            vi = self.vi.get(i, f"Câu số {i} đã dịch xong")
+            if loai == "dich" and hv == "dai" and i == 3 and not self._da_dai:
+                self._da_dai = True
+                vi = ("Chuyện này vô cùng hệ trọng, tuyệt đối không được để cho bất kỳ ai ở bên ngoài cung điện "
+                      "biết được dù chỉ một chút xíu nào cả nhé các ngươi")
+            out.append({"id": i, "nguoi_noi": "Đại thần", "nguoi_nghe": "Hoàng đế", "vi": vi})
+        return 200, {"lines": out}

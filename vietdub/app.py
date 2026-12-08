@@ -33,6 +33,7 @@ NHAN_NUT = {
     "uu_tien": "⬆ Ưu tiên", "tam_dung": "⏸ Tạm dừng", "tiep_tuc": "▶ Tiếp tục", "loai_bo": "✖ Loại bỏ",
     "dua_lai": "↩ Đưa lại hàng chờ", "thu_ngay": "↻ Thử ngay", "lam_lai": "↻ Làm lại từ đầu",
     "don_dep": "🗑 Dọn dữ liệu tạm", "long_tieng_lai": "🎙 Lồng tiếng lại",
+    "dich_ai": "🤖 Dịch bằng AI", "dung_ai": "✋ Dừng AI, tui tự dịch",
 }
 
 

@@ -20,7 +20,8 @@ def test_H01_trang_chinh_va_nut_mo_thu_muc(mt):
     mt.mo()
     ma, noi, _ = _get(mt, "/")
     trang = noi.decode("utf-8")
-    assert ma == 200 and "2.0.0-gd3b" in trang and "Trang tạm" not in trang
+    from vietdub.core import PHIEN_BAN
+    assert ma == 200 and PHIEN_BAN in trang and "Trang tạm" not in trang
     for chu in ("📂 Video gốc", "1. Can dich", "2. Da dich", "Video thành phẩm", 'href="/cai_dat"', 'href="/nhat_ky"'):
         assert chu in trang, chu
     for duong in ("/cai_dat", "/nhat_ky"):
