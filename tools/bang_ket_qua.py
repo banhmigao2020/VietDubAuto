@@ -29,6 +29,8 @@ MO_TA = {
     "T21f": "Thử nguồn dịch: một nguồn hỏng mãi -> ghi rõ lý do, các nguồn khác vẫn chạy",
     "T21g": "Thử nguồn dịch: máy chưa tải Hunyuan -> chỉ lệnh ollama pull",
     "T21h": "Thử nguồn dịch: đọc key Gemini từ bi_mat.yaml",
+    "T21i": "Thử nguồn dịch: Gemini quá tải -> chờ tăng dần rồi tự chuyển bản Flash khác",
+    "T21j": "Thử nguồn dịch: mọi bản Gemini quá tải -> báo rõ, Hunyuan vẫn chạy",
     "P1": "File đang chép thì chưa xử lý",
     "P2": "Bấm nút khi trạng thái đã đổi: không làm gì",
     "P3": "Nút Thử ngay",

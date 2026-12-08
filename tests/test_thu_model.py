@@ -21,12 +21,14 @@ HUNYUAN = "MedAIBase/Tencent-HY-MT1.5:7b-q4_K_M"
 
 class MayChuGia:
     def __init__(self, groq_models=("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"),
-                 qwen_hong=False, ollama_models=(HUNYUAN,), ollama_mo=True, tra_429_lan_dau=True):
+                 qwen_hong=False, ollama_models=(HUNYUAN,), ollama_mo=True, tra_429_lan_dau=True,
+                 gemini_qua_tai=()):
         self.groq_models = list(groq_models)
         self.qwen_hong = qwen_hong
         self.ollama_models = list(ollama_models)
         self.ollama_mo = ollama_mo
         self.tra_429 = tra_429_lan_dau
+        self.gemini_qua_tai = set(gemini_qua_tai)
         self.da_429 = 0
         self.yeu_cau: list[tuple[str, dict]] = []
         me = self
@@ -96,6 +98,9 @@ class MayChuGia:
                         return self._tra(400, [{"error": {"message": "API key not valid"}}])
                     if "reasoning_format" in body or "include_reasoning" in body:
                         return self._tra(400, [{"error": {"message": "Unknown field"}}])
+                    if body["model"] in me.gemini_qua_tai:
+                        return self._tra(503, [{"error": {"message": "This model is currently experiencing high "
+                                                                     "demand. Please try again later."}}])
                     return self._tra(200, me._tra_loi(body, "gemini"))
                 self._tra(404, {})
 
@@ -153,6 +158,7 @@ def _tao_thu_muc(goc: Path, may: MayChuGia, key_groq: str = KEY_GROQ, key_gem: s
 
 def _chay(goc: Path, may: MayChuGia, *them) -> tuple[int, str]:
     env = dict(os.environ, PYTHONPATH=str(GOC_REPO), PYTHONIOENCODING="utf-8", VIETDUB_THU_CHO_LOI="0.05",
+               VIETDUB_THU_CHO_QUA_TAI="0.05,0.05,0.05",
                VIETDUB_GROQ_URL=may.goc + "/openai/v1", VIETDUB_GEMINI_URL=may.goc + "/v1beta/openai")
     r = subprocess.run([sys.executable, "-m", "tools.thu_model", "--config", str(goc / "config.yaml"), *them],
                        cwd=str(goc), env=env, capture_output=True, timeout=300)
@@ -297,6 +303,40 @@ def test_T21h_key_gemini_trong_bi_mat(tmp_path, may):
     assert KEY_GEM not in out
 
 
+def test_T21i_gemini_qua_tai_thi_tu_chuyen_model(tmp_path):
+    """Đúng tình huống lần chạy thật thứ hai: gemini-3.8-flash báo 503 'high demand'."""
+    m = MayChuGia(gemini_qua_tai=("gemini-3.8-flash",))
+    try:
+        goc = _tao_thu_muc(tmp_path / "Thư mục thử", m)
+        ma, out = _chay(goc, m)
+        assert ma == 0, out
+        _, tk = _doc(goc)
+        assert str(tk["C"][7]).startswith("Chạy xong"), tk["C"]
+        assert "gemini-3.6-flash" in str(tk["C"][1]), "phải chuyển sang bản Flash chính thức kế tiếp, không phải preview"
+        assert "gemini-3.8-flash → gemini-3.6-flash" in str(tk["C"][7])
+        assert "CHUYỂN sang gemini-3.6-flash" in out and "lần 3/3" in out
+        mo = [b["model"] for b in m.cua("/v1beta/openai/chat")]
+        assert mo.count("gemini-3.8-flash") == 4, "phải chờ đủ 3 lần (tổng 4 lần gọi) rồi mới chuyển"
+    finally:
+        m.dong()
+
+
+def test_T21j_moi_ban_gemini_deu_qua_tai(tmp_path):
+    m = MayChuGia(gemini_qua_tai=("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.9-flash-preview",
+                                  "gemini-3.8-flash-lite"))
+    try:
+        goc = _tao_thu_muc(tmp_path / "Thư mục thử", m)
+        ma, out = _chay(goc, m)
+        assert ma == 0, out
+        _, tk = _doc(goc)
+        assert "không còn model dự phòng" in str(tk["C"][7]) and "high demand" in str(tk["C"][7]), tk["C"]
+        mo = [b["model"] for b in m.cua("/v1beta/openai/chat")]
+        assert mo.index("gemini-3.6-flash") < mo.index("gemini-3.9-flash-preview") < mo.index("gemini-3.8-flash-lite")
+        assert str(tk["D"][7]).startswith("Chạy xong"), "Hunyuan vẫn phải chạy khi Gemini hỏng hết"
+    finally:
+        m.dong()
+
+
 @pytest.mark.skipif(not LA_WINDOWS, reason="Chạy file .bat chỉ có trên Windows")
 def test_T21e_chay_that_file_bat(tmp_path, may):
     import shutil
@@ -305,7 +345,7 @@ def test_T21e_chay_that_file_bat(tmp_path, may):
     shutil.copytree(GOC_REPO / "tools", goc / "tools", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(GOC_REPO / "THU_MODEL.bat", goc / "THU_MODEL.bat")
     env = dict(os.environ, VIETDUB_GROQ_URL=may.goc + "/openai/v1", VIETDUB_GEMINI_URL=may.goc + "/v1beta/openai",
-               VIETDUB_THU_CHO_LOI="0.05")
+               VIETDUB_THU_CHO_LOI="0.05", VIETDUB_THU_CHO_QUA_TAI="0.05,0.05,0.05")
     env.pop("PYTHONPATH", None)
     r = subprocess.run(["cmd", "/c", str(goc / "THU_MODEL.bat")], cwd=str(goc), env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=600)

@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-echo === Thu chon model Groq (VietDubAuto) ===
+echo === Thu chon nguon dich (VietDubAuto) ===
 if not exist .venv\Scripts\python.exe (
   echo Lan dau chay: tao moi truong Python rieng cho thu muc nay...
   python -m venv .venv || (echo Khong tao duoc moi truong Python. Kiem tra Python da cai chua. & pause & exit /b 1)

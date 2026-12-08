@@ -79,6 +79,16 @@ def _cho_loi_mang() -> float:
         return 5.0
 
 
+def _cho_qua_tai() -> list[float]:
+    """Máy chủ quá tải (503/500/502) hoặc chạm giới hạn (429): chờ tăng dần 15 → 30 → 60 giây,
+    vẫn không được thì chuyển sang model dự phòng (nếu có)."""
+    try:
+        ds = [float(x) for x in os.environ.get("VIETDUB_THU_CHO_QUA_TAI", "15,30,60").split(",") if x.strip()]
+        return ds or [15.0, 30.0, 60.0]
+    except ValueError:
+        return [15.0, 30.0, 60.0]
+
+
 def _json_tu(text: str):
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
@@ -125,11 +135,15 @@ def _http(url: str, key: str | None, body: dict | None = None, cho: float = 180)
 
 
 class NguonOpenAI:
-    """Nguồn kiểu OpenAI (Groq, Gemini): lập hồ sơ + dịch theo lô."""
+    """Nguồn kiểu OpenAI (Groq, Gemini): lập hồ sơ + dịch theo lô. Có thể kèm danh sách model dự phòng:
+    model đang dùng quá tải hoặc bị khai tử thì tự chuyển sang model kế tiếp."""
     la_llm = True
 
-    def __init__(self, nhan: str, ten_nguon: str, goc: str, key: str, model: str, them: dict):
+    def __init__(self, nhan: str, ten_nguon: str, goc: str, key: str, model: str, them: dict,
+                 du_phong: list[str] | None = None):
         self.nhan, self.ten_nguon, self.goc, self.key, self.model, self.them = nhan, ten_nguon, goc, key, model, them
+        self.du_phong = list(du_phong or [])
+        self.da_chuyen: list[str] = []
         self.nhat_ky: list[str] = []
 
     @property
@@ -140,55 +154,82 @@ class NguonOpenAI:
         self.nhat_ky.append(dong)
         print(f"   [{self.nhan}] {dong}", flush=True)
 
+    def _chuyen_model(self, ly_do: str) -> bool:
+        if not self.du_phong:
+            return False
+        cu = self.model
+        self.model = self.du_phong.pop(0)
+        self.da_chuyen.append(f"{cu} → {self.model}")
+        self.ghi(f"{ly_do} — CHUYỂN sang {self.model}")
+        return True
+
+    def _than(self, system: str, user: str, bo_them: bool, bo_json: bool) -> dict:
+        body = {"model": self.model, "temperature": 0.3,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        if not bo_json:
+            body["response_format"] = {"type": "json_object"}
+        if not bo_them:
+            body.update(self.them)
+        return body
+
     def goi(self, system: str, user: str) -> tuple[str, int]:
-        body = {"model": self.model, "temperature": 0.3, "response_format": {"type": "json_object"},
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], **self.them}
-        da_bo = 0
+        cho_qt = _cho_qua_tai()
+        bo_them = bo_json = False
+        lan_qua_tai = lan_mang = 0
         loi_cuoi = ""
-        for _ in range(8):
+        for _ in range(60):
             try:
-                data = _http(self.goc + "/chat/completions", self.key, body)
+                data = _http(self.goc + "/chat/completions", self.key, self._than(system, user, bo_them, bo_json))
                 noi_dung = data["choices"][0]["message"].get("content") or ""
                 return noi_dung, int((data.get("usage") or {}).get("total_tokens") or 0)
             except urllib.error.HTTPError as e:
                 tb = _thong_bao_http(e)
                 loi_cuoi = f"HTTP {e.code}: {tb}"
-                if e.code == 429:
-                    try:
-                        cho = float(e.headers.get("retry-after") or 30)
-                    except ValueError:
-                        cho = 30.0
-                    cho = min(max(cho, 1.0), 90.0)
-                    self.ghi(f"chạm giới hạn lượt dùng — chờ {cho:.0f} giây rồi thử lại ({tb[:120]})")
-                    time.sleep(cho)
-                    continue
                 if _la_key_sai(e.code, tb):
                     raise LoiNguon(f"Key {self.ten_nguon} sai, hết hạn hoặc không có quyền dùng model này ({loi_cuoi})")
                 if e.code == 404:
+                    if self._chuyen_model(f"không còn model {self.model}"):
+                        lan_qua_tai, bo_them, bo_json = 0, False, False
+                        continue
                     raise LoiNguon(f"Không còn model {self.model} ({loi_cuoi})")
                 if e.code == 413:
                     raise LoiNguon(f"Yêu cầu quá lớn so với giới hạn gói miễn phí ({loi_cuoi})")
-                if e.code == 400 and da_bo == 0 and self.them:
+                if e.code == 400 and not bo_them and self.them:
                     self.ghi(f"máy chủ không nhận tham số suy luận ({tb[:150]}) — gửi lại không kèm")
-                    for k in self.them:
-                        body.pop(k, None)
-                    da_bo = 1
+                    bo_them = True
                     continue
-                if e.code == 400 and da_bo <= 1 and "response_format" in body:
+                if e.code == 400 and not bo_json:
                     self.ghi(f"máy chủ không nhận chế độ JSON ({tb[:150]}) — gửi lại không kèm")
-                    body.pop("response_format", None)
-                    da_bo = 2
+                    bo_json = True
                     continue
-                if e.code >= 500:
-                    self.ghi(f"máy chủ báo lỗi {e.code} ({tb[:150]}) — chờ rồi thử lại")
-                    time.sleep(_cho_loi_mang())
-                    continue
+                if e.code == 429 or e.code >= 500:
+                    if lan_qua_tai < len(cho_qt):
+                        cho = cho_qt[lan_qua_tai]
+                        if e.code == 429:
+                            try:
+                                cho = max(cho, min(float(e.headers.get("retry-after") or 0), 90.0))
+                            except ValueError:
+                                pass
+                        lan_qua_tai += 1
+                        vi_sao = "chạm giới hạn lượt dùng" if e.code == 429 else f"máy chủ báo lỗi {e.code} (quá tải)"
+                        self.ghi(f"{vi_sao} — chờ {cho:.0f} giây rồi thử lại, lần {lan_qua_tai}/{len(cho_qt)} "
+                                 f"({tb[:120]})")
+                        time.sleep(cho)
+                        continue
+                    if self._chuyen_model(f"{self.model} vẫn lỗi sau {len(cho_qt)} lần chờ"):
+                        lan_qua_tai, bo_them, bo_json = 0, False, False
+                        continue
+                    raise LoiNguon(f"Vẫn lỗi sau {len(cho_qt)} lần chờ và không còn model dự phòng. "
+                                   f"Lỗi cuối: {loi_cuoi}")
                 raise LoiNguon(loi_cuoi)
             except (urllib.error.URLError, OSError) as e:
+                lan_mang += 1
                 loi_cuoi = f"lỗi mạng: {e}"
+                if lan_mang > 5:
+                    raise LoiNguon(f"Lỗi mạng liên tục. Lỗi cuối: {loi_cuoi}")
                 self.ghi(f"{loi_cuoi} — chờ rồi thử lại")
                 time.sleep(_cho_loi_mang())
-        raise LoiNguon(f"Thất bại sau 8 lần thử. Lỗi cuối: {loi_cuoi}")
+        raise LoiNguon(f"Thất bại sau nhiều lần thử. Lỗi cuối: {loi_cuoi}")
 
 
 class NguonHunyuan:
@@ -316,6 +357,9 @@ def chay_llm(nguon: NguonOpenAI, chon, ngu_canh, toi_da: dict[str, int], ten_phi
         kq["loi"] = str(e)
         print(f"   [{nguon.nhan}] DỪNG: {e}", flush=True)
     kq["giay"] = time.time() - t0
+    kq["ten"] = nguon.ten
+    if nguon.da_chuyen:
+        kq["ghi_chu"] = "Đã chuyển model: " + "; ".join(nguon.da_chuyen)
     return kq
 
 
@@ -498,7 +542,9 @@ def _doc_bi_mat(thu_muc: Path) -> dict:
         return {}
 
 
-def _chon_gemini(goc: str, key: str, ghi) -> str:
+def _chon_gemini(goc: str, key: str, ghi) -> list[str]:
+    """Danh sách model Gemini Flash theo thứ tự thử: bản chính thức mới nhất → bản chính thức cũ hơn →
+    bản xem trước → bản Flash-Lite (nhẹ hơn, dùng khi mọi bản kia đều quá tải)."""
     try:
         data = _http(goc + "/models", key, cho=30)
         ids = [str(m.get("id", "")).split("/")[-1] for m in data.get("data", [])]
@@ -507,22 +553,24 @@ def _chon_gemini(goc: str, key: str, ghi) -> str:
         if _la_key_sai(e.code, tb):
             raise LoiNguon(f"Key Gemini sai hoặc chưa bật (HTTP {e.code}: {tb})")
         ghi(f"không lấy được danh sách model Gemini (HTTP {e.code}) — dùng mặc định {GEMINI_MAC_DINH}")
-        return GEMINI_MAC_DINH
+        return [GEMINI_MAC_DINH]
     except (urllib.error.URLError, OSError) as e:
         ghi(f"không lấy được danh sách model Gemini ({e}) — dùng mặc định {GEMINI_MAC_DINH}")
-        return GEMINI_MAC_DINH
-    bo = ("lite", "image", "tts", "audio", "live", "embedding", "thinking", "exp", "native")
-    ung = [i for i in ids if i.startswith("gemini-") and "flash" in i and not any(b in i for b in bo)]
+        return [GEMINI_MAC_DINH]
+    bo = ("image", "tts", "audio", "live", "embedding", "thinking", "exp", "native")
+    ung = [i for i in ids if i.startswith("gemini-") and "flash" in i and not any(x in i for x in bo)]
 
     def khoa(i: str):
         m = re.match(r"gemini-(\d+)(?:\.(\d+))?", i)
         so = (int(m.group(1)), int(m.group(2) or 0)) if m else (0, 0)
-        return ("preview" not in i, so, -len(i))
+        nhom = 2 if "lite" in i else (1 if "preview" in i else 0)
+        return (nhom, (-so[0], -so[1]), len(i), i)
 
+    ung = sorted(set(ung), key=khoa)
     if not ung:
         ghi(f"không thấy model Gemini Flash trong danh sách — dùng mặc định {GEMINI_MAC_DINH}")
-        return GEMINI_MAC_DINH
-    return max(ung, key=khoa)
+        return [GEMINI_MAC_DINH]
+    return ung
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -585,23 +633,27 @@ def main(argv: list[str] | None = None) -> int:
     thong_tin: list[str] = []
     cac_kq: list[dict] = []
 
+    def bao(dong: str) -> None:
+        thong_tin.append(dong)
+        print(dong, flush=True)
+
     # ---- A, B: Groq ----
     con_groq: list[str] = []
     if not key_groq:
-        thong_tin.append("Groq: chưa có key — bỏ qua A, B.")
+        bao("Groq: chưa có key — bỏ qua A, B.")
     else:
         try:
             data = _http(goc_groq + "/models", key_groq, cho=30)
             con_groq = sorted(m.get("id", "") for m in data.get("data", []) if m.get("id"))
-            thong_tin.append("Model Groq còn hoạt động: " + ", ".join(con_groq))
+            bao("Model Groq còn hoạt động: " + ", ".join(con_groq))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
-                thong_tin.append("Groq: key sai hoặc đã bị thu hồi — bỏ qua A, B.")
+                bao("Groq: key sai hoặc đã bị thu hồi — bỏ qua A, B.")
             else:
-                thong_tin.append(f"Groq: không lấy được danh sách model (HTTP {e.code}) — vẫn thử A, B.")
+                bao(f"Groq: không lấy được danh sách model (HTTP {e.code}) — vẫn thử A, B.")
                 con_groq = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
         except (urllib.error.URLError, OSError) as e:
-            thong_tin.append(f"Groq: không kết nối được ({e}) — bỏ qua A, B.")
+            bao(f"Groq: không kết nối được ({e}) — bỏ qua A, B.")
     for nhan, model, them in (
             ("A", "openai/gpt-oss-120b", {"reasoning_effort": MUC_SUY_LUAN, "include_reasoning": False}),
             ("B", "qwen/qwen3.8-27b", {"reasoning_effort": MUC_SUY_LUAN, "reasoning_format": "hidden"})):
@@ -621,10 +673,11 @@ def main(argv: list[str] | None = None) -> int:
                                          "bi_mat.yaml (dòng gemini_api_key)"))
     else:
         try:
-            if not a.gemini_model:
-                ngc.model = _chon_gemini(goc_gemini, key_gemini, ngc.ghi)
-            thong_tin.append(f"Gemini: dùng model {ngc.model} (gói miễn phí: Google dùng dữ liệu gửi lên để cải "
-                             "thiện sản phẩm).")
+            ds = _chon_gemini(goc_gemini, key_gemini, ngc.ghi)
+            ngc.model = a.gemini_model or ds[0]
+            ngc.du_phong = [m for m in ds if m != ngc.model]
+            bao(f"Gemini: bắt đầu bằng {ngc.model}; dự phòng khi quá tải: {', '.join(ngc.du_phong) or '(không có)'} "
+                "(gói miễn phí: Google dùng dữ liệu gửi lên để cải thiện sản phẩm).")
             cac_kq.append(chay_llm(ngc, chon, ngu_canh, toi_da, ten_phim))
         except LoiNguon as e:
             cac_kq.append(_ket_qua_rong(ngc, str(e)))
