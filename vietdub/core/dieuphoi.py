@@ -402,7 +402,8 @@ class BoDieuPhoi(threading.Thread):
             if doc.khoa:
                 continue                                              # đang mở trong Excel: lần quét sau đọc lại
             self._bd_da_doc[p.name] = ky
-            u, cach = bd.nhan_ra(doc, uv) if doc.dong else (None, "; ".join(doc.loi) or "file trống")
+            ma_biet = {ma_phim(x["id"]) for x in self.kho.tat_ca_ghi() if x["trang_thai"] != "da_loai_bo"}
+            u, cach = bd.nhan_ra(doc, uv, ma_biet) if doc.dong else (None, "; ".join(doc.loi) or "file trống")
             if u is None:
                 self._bd_van_de[p.name] = cach
                 log.warning("Bản dịch '%s': chưa nhận ra của video nào — %s", p.name, cach)

@@ -13,6 +13,7 @@ import csv
 import gc
 import json
 import math
+import re
 import shutil
 import subprocess
 import time
@@ -23,6 +24,7 @@ from typing import Callable
 from .fileops import ghi_nguyen_tu, la_loi_khoa
 
 _KHONG_CUA_SO = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_HAN = re.compile(r"[\u3400-\u9fff]")
 
 BUOC_LUOT_1 = [("kiem_tra", "Kiểm tra video"), ("quet_chu", "Quét chữ Trung"), ("nghe_tieng", "Nghe tiếng"),
                ("gop_cau", "Gộp câu"), ("xuat_can_dich", "Xuất file cần dịch")]
@@ -296,14 +298,27 @@ class Luot1:
             return f"0 câu nói — CẢNH BÁO: âm thanh của video gần như im lặng ({to} dB), không có gì để nghe"
         if am.get("cach", "").startswith("chỉ lấy"):
             self.in_ra(f"    Âm thanh: {am['cach']}")
-        thu = [dong_co] + [e for e in ("funasr", "whisper") if e != dong_co]
-        thieu, loi, rong, chan_doan = [], [], [], {}
-        for e in thu:
+        # Các cách nghe, theo thứ tự. Cách đã nghe ĐÚNG lần trước (ra chữ Hán) được thử đầu tiên.
+        hub = str(a.get("hub", "hf"))
+        cach_cac = [("funasr", hub), ("funasr", "ms" if hub != "ms" else "hf"), ("whisper", "")]
+        if dong_co == "whisper":
+            cach_cac = [cach_cac[2], cach_cac[0], cach_cac[1]]
+        f_tot = self.cfg["work_dir"] / "nghe_tieng_cach_tot.json"
+        tot = self._doc(f_tot, {})
+        if tot.get("dong_co"):
+            k = (tot["dong_co"], tot.get("hub", ""))
+            cach_cac = [k] + [c for c in cach_cac if c != k]
+        thieu, loi, rong, rac, chan_doan = [], [], [], [], {}
+        for e, h in cach_cac:
+            ten = f"{e}" + (f" ({'Hugging Face' if h == 'hf' else 'ModelScope'})" if e == "funasr" else "")
+            if e == "funasr" and any(t.startswith("funasr:") for t in thieu):
+                continue                                   # chưa cài FunASR: khỏi thử nguồn tải khác
             ham = m_asr._funasr if e == "funasr" else m_asr._whisper
+            cfg_thu = {**self.cfg, "asr": {**a, "hub": h}} if e == "funasr" else self.cfg
             cd: dict = {}
             t0 = time.time()
             try:
-                segs = ham(wav, self.cfg, cd)
+                segs = ham(wav, cfg_thu, cd)
             except ImportError as ex:
                 thieu.append(f"{e}: {ex}")
                 continue
@@ -311,26 +326,42 @@ class Luot1:
                 raise tam_thoi("nghe_tieng", "Máy hết bộ nhớ (RAM) khi nghe tiếng.",
                                "Đóng bớt chương trình đang mở; VietDub sẽ tự thử lại.")
             except Exception as ex:                   # tải mô hình lần đầu bị đứt mạng, lỗi đọc file...
-                loi.append(f"{e}: {str(ex)[:200]}")
+                loi.append(f"{ten}: {str(ex)[:200]}")
                 continue
-            chan_doan[e] = {**cd, "so_cau": len(segs), "giay": round(time.time() - t0, 1)}
+            chu = "".join(x.text for x in segs)
+            han = len(_HAN.findall(chu))
+            co_chu = len([c for c in chu if c.isalnum()])
+            chan_doan[ten] = {**cd, "so_cau": len(segs), "so_chu_han": han, "giay": round(time.time() - t0, 1)}
             chan_doan["am_thanh"] = am
             self._ghi("nghe_tieng_chan_doan.json", chan_doan)
-            self._ghi_log(f"NGHE_TIENG {e} {json.dumps(chan_doan[e], ensure_ascii=False)}")
+            self._ghi_log(f"NGHE_TIENG {ten} {json.dumps(chan_doan[ten], ensure_ascii=False)}")
             if not segs:
-                # Video có tiếng mà ra 0 câu: thử bộ còn lại (bản v15 cũng làm vậy — 08/12 bản mới quên bước này)
-                rong.append(e)
-                self.in_ra(f"    {e} nghe ra 0 câu ({json.dumps(cd, ensure_ascii=False)}) — thử bộ khác")
+                # Video có tiếng mà ra 0 câu: thử cách khác (bản v15 cũng làm vậy — 08/12 bản mới quên bước này)
+                rong.append(ten)
+                self.in_ra(f"    {ten} nghe ra 0 câu — thử cách khác")
                 self._tien_do("nghe_tieng", 50)
                 continue
+            if han < 0.5 * co_chu:
+                # Nghe tiếng Trung mà ra chữ Latin ('Before nine four k...'): mô hình tải về bị lệch bộ từ vựng
+                # (máy fen 08/12, FunASR tải từ Hugging Face) -> coi như hỏng, thử cách khác
+                rac.append(ten)
+                self.in_ra(f"    {ten} nghe ra chữ không phải tiếng Trung ('{chu[:40]}') — thử cách khác")
+                self._tien_do("nghe_tieng", 50)
+                continue
+            try:
+                ghi_nguyen_tu(f_tot, json.dumps({"dong_co": e, "hub": h, "luc": time.strftime("%d/%m/%Y %H:%M")}))
+            except OSError:
+                pass
+            e = ten
             self._ghi("nghe_tieng.json", [asdict(s) for s in segs])
-            them = f"; {', '.join(rong)} ra 0 câu" if rong else ""
+            hong = [f"{x} ra 0 câu" for x in rong] + [f"{x} ra chữ không phải tiếng Trung" for x in rac]
+            them = f"; {', '.join(hong)}" if hong else ""
             kenh = f"; âm thanh: {am['cach']}" if am.get("cach", "").startswith("chỉ lấy") else ""
             return f"{len(segs)} câu nói (bằng {e}{them}){kenh}"
-        if rong and not loi:
-            # Mọi bộ đều chạy được nhưng không nghe ra câu nào: vẫn đi tiếp bằng chữ trên hình, nhưng ghi rõ.
+        if (rong or rac) and not loi:
+            # Mọi cách đều chạy được nhưng không nghe ra câu tiếng Trung nào: vẫn đi tiếp bằng chữ trên hình.
             self._ghi("nghe_tieng.json", [])
-            return f"0 câu nói — CẢNH BÁO: {', '.join(rong)} đều không nghe ra câu nào"
+            return (f"0 câu nói — CẢNH BÁO: không cách nào nghe ra tiếng Trung ({', '.join(rong + [x + ' ra chữ rác' for x in rac])})")
         if thieu and not loi:
             raise can_xem("nghe_tieng", "Chưa cài bộ nhận dạng giọng nói (FunASR / faster-whisper).",
                           "Chạy CAI_DAT.bat rồi bấm 'Làm lại từ đầu'. Chi tiết: " + " | ".join(thieu))

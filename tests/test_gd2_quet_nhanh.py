@@ -124,10 +124,11 @@ def test_L13_funasr_ra_0_cau_thi_thu_whisper(tmp_path, monkeypatch):
 
     l1 = _luot1(tmp_path, monkeypatch, fun, whi)
     ghi_chu = l1.nghe_tieng()
-    assert "2 câu nói (bằng whisper; funasr ra 0 câu)" == ghi_chu
+    assert ghi_chu == ("2 câu nói (bằng whisper; funasr (Hugging Face) ra 0 câu, funasr (ModelScope) ra 0 câu)")
     assert len(json.loads((l1.thu_muc / "nghe_tieng.json").read_text(encoding="utf-8"))) == 2
     cd = json.loads((l1.thu_muc / "nghe_tieng_chan_doan.json").read_text(encoding="utf-8"))
-    assert cd["funasr"]["so_cau"] == 0 and cd["funasr"]["so_muc"] == 1 and cd["whisper"]["so_cau"] == 2
+    assert cd["funasr (Hugging Face)"]["so_cau"] == 0 and cd["funasr (Hugging Face)"]["so_muc"] == 1
+    assert cd["whisper"]["so_cau"] == 2
 
 
 def test_L14_ca_hai_ra_0_cau_thi_canh_bao(tmp_path, monkeypatch):
@@ -207,3 +208,28 @@ def test_L19_am_thanh_im_lang_bao_ro(tmp_path, monkeypatch):
 
     l1 = _luot1_video(tmp_path, monkeypatch, video, khong_duoc_goi)
     assert "âm thanh của video gần như im lặng" in l1.nghe_tieng()
+
+
+def test_L20_funasr_ra_chu_rac_thi_thu_nguon_khac_va_nho(tmp_path, monkeypatch):
+    """Máy fen 08/12: FunASR tải từ Hugging Face nghe giọng Trung ra 'Before nine four k can do...'.
+    Phải coi là hỏng, thử nguồn ModelScope; nguồn nào đúng thì lần sau thử nó trước."""
+    from vietdub.asr import AsrSeg
+    goi = []
+
+    def fun(wav, cfg, cd=None):
+        goi.append(cfg["asr"]["hub"])
+        if cfg["asr"]["hub"] == "hf":
+            return [AsrSeg(0.4, 9.5, " Before nine four k can do our three free ir, four child in")]
+        return [AsrSeg(0.4, 2.6, "陛下臣有要事禀报"), AsrSeg(2.9, 4.7, "你们先退下吧")]
+
+    l1 = _luot1(tmp_path, monkeypatch, fun, lambda w, c, cd=None: [])
+    ghi_chu = l1.nghe_tieng()
+    assert ghi_chu.startswith("2 câu nói (bằng funasr (ModelScope); funasr (Hugging Face) ra chữ không phải tiếng"), \
+        ghi_chu
+    assert goi == ["hf", "ms"]
+    tot = json.loads((l1.cfg["work_dir"] / "nghe_tieng_cach_tot.json").read_text(encoding="utf-8"))
+    assert tot["dong_co"] == "funasr" and tot["hub"] == "ms"
+    goi.clear()
+    (l1.thu_muc / "nghe_tieng.json").unlink()
+    l1.nghe_tieng()                                   # video sau: thử ngay nguồn đã đúng
+    assert goi == ["ms"]
