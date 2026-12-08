@@ -1,4 +1,4 @@
-# GĐ2 — Kế hoạch (BẢN NHÁP, chờ fen duyệt)
+# GĐ2 — Kế hoạch (ĐÃ DUYỆT 08/12/2026)
 
 > Lập ngày 08/12/2026, sau khi GĐ1 đã gộp vào nhánh chính. Chưa có dòng code nào của GĐ2.
 > Căn cứ: `docs/GD0_mo_ta.md` mục 6, 8, 9, 10, 11, 13, 15.
@@ -97,8 +97,8 @@ Bản v15 trên máy fen **không bị đụng tới**. Khi cần chạy `THU_MO
 
 | # | Câu hỏi | Tui đề xuất |
 |---|---|---|
-| K1 | Duyệt cách chia 6 phần, mỗi phần một PR? | Có |
-| K2 | Trong GĐ2 bật "Chỉ tách lời" tạm bằng file đánh dấu `TenPhim.chi_tach_loi.txt`? | Có (GĐ3 thay bằng công tắc) |
+| K1 | Duyệt cách chia 6 phần, mỗi phần một PR? | **Fen chốt: Có** |
+| K2 | Trong GĐ2 bật "Chỉ tách lời" tạm bằng file đánh dấu `TenPhim.chi_tach_loi.txt`? | **Fen chốt: Có** (GĐ3 thay bằng công tắc) |
 | K3 | Máy fen có card đồ họa NVIDIA không? (ảnh hưởng tốc độ nghe tiếng / nghe lại giọng) | — fen trả lời |
 | K4 | Phiên bản Python trên máy fen? (gõ `python --version` trong CMD) | — fen trả lời |
 
