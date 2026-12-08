@@ -32,6 +32,7 @@ class BaoCao:
         self.dong: list[str] = []
         self.so_loi = 0
         self.so_canh_bao = 0
+        self.thu_muc_mau: Path | None = None
 
     def in_(self, s: str = "") -> None:
         print(s, flush=True)
@@ -170,6 +171,7 @@ def kiem_video_mau(bc: BaoCao, cfg: dict) -> None:
     kq = chay_luot_1(bc, cfg, VIDEO_MAU, thu_muc, thu_muc / "xuat", "VD9999")
     if kq is None:
         return
+    bc.thu_muc_mau = thu_muc
     mong = json.loads(VIDEO_MAU.with_suffix(".json").read_text(encoding="utf-8"))
     ocr = json.loads((thu_muc / "quet_chu.json").read_text(encoding="utf-8"))
     dung = 0
@@ -185,7 +187,7 @@ def kiem_video_mau(bc: BaoCao, cfg: dict) -> None:
 def kiem_video_cua_fen(bc: BaoCao, cfg: dict, video: Path) -> None:
     from vietdub.util import slugify
     bc.in_("")
-    bc.in_(f"5) Chạy lượt 1 trên video của fen: {video.name}")
+    bc.in_(f"6) Chạy lượt 1 trên video của fen: {video.name}")
     if not video.is_file():
         bc.muc(LOI, "Video", f"không thấy file {video}")
         return
@@ -243,6 +245,34 @@ def kiem_giong(bc: BaoCao, cfg: dict, lam_lai: bool) -> None:
     bc.in_(f"    Ước tính lượt 2: phim 200 câu tạo giọng mất khoảng {kq['giay_tao_moi_cau'] * 200 / 60:.0f} phút.")
 
 
+BAN_DICH_MAU = {"1": "Bệ hạ, thần có việc gấp cần bẩm báo.", "2": "Các ngươi lui xuống trước đi.",
+                "3": "Chuyện này hệ trọng, không được để lộ ra ngoài.", "4": "Sáng mai lên triều rồi bàn tiếp."}
+
+
+def kiem_long_tieng_mau(bc: BaoCao, cfg: dict) -> None:
+    """Lượt 2 trên video mẫu với bản dịch có sẵn: tạo giọng (giọng của fen) → xếp lịch → trộn âm → phụ đề → ghép."""
+    from vietdub.core.luot2 import Luot2, luu_ban_dich
+    bc.in_("")
+    bc.in_("5) Chạy thử lồng tiếng video mẫu (giọng của fen, phụ đề che chữ Trung, ghép video)")
+    thu_muc = bc.thu_muc_mau
+    if thu_muc is None:
+        bc.muc(TT, "Lồng tiếng thử", "bỏ qua vì phần 3 (video mẫu) chưa chạy được")
+        return
+    if str(cfg["tts"]["engine"]) == "vieneu" and not Path(cfg["voice_wav"]).exists():
+        bc.muc(TT, "Lồng tiếng thử", "bỏ qua vì chưa có giọng mẫu")
+        return
+    luu_ban_dich(thu_muc, {k: {"vi": v, "file": "mau"} for k, v in BAN_DICH_MAU.items()}, True, [])
+    cfg2 = {**cfg, "output_dir": thu_muc / "thanh_pham"}
+    t0 = time.time()
+    try:
+        kq = Luot2(VIDEO_MAU, thu_muc, cfg2, "VD9999", thu_muc / "xuat",
+                   in_ra=lambda d: bc.in_("    " + d)).chay()
+    except Exception as e:
+        bc.muc(LOI, "Lồng tiếng thử", f"{type(e).__name__}: {str(e)[:300]}")
+        return
+    bc.muc(DAT, "Lồng tiếng thử", f"xong trong {time.time() - t0:.0f} giây — MỞ XEM: {kq.get('thanh_pham', '')}")
+
+
 def main(argv: list[str] | None = None) -> int:
     for s in (sys.stdout, sys.stderr):
         try:
@@ -265,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         kiem_moi_truong(bc, cfg)
         kiem_video_mau(bc, cfg)
         kiem_giong(bc, cfg, a.do_lai_giong)        # trước video của fen: file cần dịch dùng tốc độ giọng vừa đo
+        kiem_long_tieng_mau(bc, cfg)
         if a.video:
             kiem_video_cua_fen(bc, cfg, Path(a.video.strip('"')))
     except Exception as e:

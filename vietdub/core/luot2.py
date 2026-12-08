@@ -1,0 +1,265 @@
+"""Lượt 2 THẬT của một video (mục 8.1 bước 5, mục 9, 10): đã nhận đủ bản dịch →
+tạo giọng → xếp lịch giọng (không chồng) → trộn âm → phụ đề che chữ Trung → ghép video.
+
+Mỗi bước có mốc `xong_<bước>`; tạo giọng lưu đệm TỪNG CÂU (tạm dừng / tắt ngang không mất công).
+Trộn âm, phụ đề, ghép video làm lại cả bước (nhanh, an toàn hơn lưu dở) — mục 6.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import subprocess
+import time
+import wave
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from . import luot1 as _luot1
+from .fileops import ghi_nguyen_tu, la_loi_khoa, thu_lai
+from .luot1 import Luot1, can_xem, doi_giay, tam_thoi
+
+_KHONG_CUA_SO = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+BUOC_LUOT_2 = [("tao_giong", "Tạo giọng"), ("xep_giong", "Xếp lịch giọng"), ("tron_am", "Trộn âm"),
+               ("phu_de", "Phụ đề"), ("ghep", "Ghép video")]
+_luot1.TEN_BUOC.update(dict(BUOC_LUOT_2))         # thông báo lỗi / đo thời gian ghi đúng tên bước
+
+
+def ban_dich_du(thu_muc: Path) -> bool:
+    try:
+        return bool(json.loads((thu_muc / "ban_dich.json").read_text(encoding="utf-8")).get("du"))
+    except Exception:
+        return False
+
+
+def ten_thanh_pham(ten_video: str) -> str:
+    return f"{Path(ten_video).stem}_VI.mp4"
+
+
+class Luot2(Luot1):
+    """Dùng chung tiện ích của Luot1 (mốc xong, đo thời gian, nhật ký, báo lỗi)."""
+    # ---------------- chạy cả lượt ----------------
+    def chay(self) -> dict:
+        self._chay_buoc("tao_giong", self.tao_giong)
+        self._chay_buoc("xep_giong", self.xep_giong)
+        self._chay_buoc("tron_am", self.tron_am)
+        self._chay_buoc("phu_de", self.phu_de)
+        self._chay_buoc("ghep", self.ghep)
+        return {**self._doc(self.thu_muc / "ghep.json", {}), "thoi_gian": self.thoi_gian}
+
+    def _cau(self) -> list[dict]:
+        """Bảng câu của lượt 1 + tiếng Việt đã nhận (chỉ lấy ID và tiếng Việt từ bản dịch — mục 8.1)."""
+        cau = self._doc(self.thu_muc / "cau.json", [])
+        bd = self._doc(self.thu_muc / "ban_dich.json", {}).get("cau", {})
+        for c in cau:
+            c["vi"] = str((bd.get(str(c["id"])) or {}).get("vi", "")).strip()
+        return cau
+
+    # ---------------- 1. tạo giọng (đệm từng câu) ----------------
+    def tao_giong(self) -> str:
+        from ..tts import TtsUnavailable, make_engine
+        from .bang_cau import chuan_hoa_loi_doc
+        from .xep_giong import doan_co_tieng, doc_am
+        cau = [c for c in self._cau() if c["vi"]]
+        try:
+            may = make_engine(self.cfg)
+        except TtsUnavailable as e:
+            raise can_xem("tao_giong", str(e), "Đặt giọng mẫu / cài VieNeu (CAI_DAT.bat) rồi bấm 'Làm lại từ đầu'.")
+        except MemoryError:
+            raise tam_thoi("tao_giong", "Máy hết bộ nhớ (RAM) khi mở bộ tạo giọng.")
+        if may is None:
+            self._ghi("giong.json", {})
+            return "đang tắt lồng tiếng (tts.engine: none) — chỉ làm phụ đề"
+        thu_muc = self.thu_muc / "giong"
+        thu_muc.mkdir(exist_ok=True)
+        ket_qua, loi = {}, []
+        for k, c in enumerate(cau):
+            doc, _ = chuan_hoa_loi_doc(c["vi"], c.get("zh", ""))
+            if not doc.strip():
+                continue
+            h = hashlib.sha1(f"{may.name}|{getattr(may, 'voice_id', '')}|{doc}".encode("utf-8")).hexdigest()[:16]
+            f = thu_muc / f"{h}.wav"
+            if not (f.exists() and f.stat().st_size > 500):
+                tam = thu_muc / f"{h}.dang_ghi.wav"
+                for lan in range(2):
+                    try:
+                        may.synth(doc, tam)
+                        if tam.exists() and tam.stat().st_size > 500:
+                            tam.replace(f)
+                            break
+                    except MemoryError:
+                        raise tam_thoi("tao_giong", "Máy hết bộ nhớ (RAM) khi tạo giọng.")
+                    except Exception as e:
+                        if lan == 1:
+                            loi.append(f"câu {c['id']}: {str(e)[:120]}")
+            if not f.exists():
+                continue
+            a, b = doan_co_tieng(doc_am(str(self.cfg["ffmpeg"]["ffmpeg"]), f), self.cfg)
+            if b - a < 0.05:
+                loi.append(f"câu {c['id']}: giọng tạo ra không có tiếng")
+                continue
+            ket_qua[str(c["id"])] = {"file": f.name, "tu": a, "den": b, "doc": doc}
+            self._tien_do("tao_giong", int((k + 1) / max(1, len(cau)) * 100))
+        if cau and len(loi) > max(3, 0.2 * len(cau)):
+            raise tam_thoi("tao_giong", f"Tạo giọng lỗi {len(loi)}/{len(cau)} câu (vd: {loi[0]}).",
+                           "VietDub sẽ tự thử lại (các câu đã tạo được giữ nguyên). Vẫn lỗi thì gửi tui nhat_ky.txt.")
+        self._ghi("giong.json", ket_qua)
+        self._ghi("giong_loi.json", loi)
+        return f"{len(ket_qua)}/{len(cau)} câu" + (f"; {len(loi)} câu lỗi (sẽ thiếu tiếng)" if loi else "")
+
+    # ---------------- 2. xếp lịch + dựng rãnh giọng ----------------
+    def xep_giong(self) -> str:
+        from .xep_giong import bao_cao_can_sua, dung_ranh, kiem_tra_chong, luu_lich, xep_lich
+        giong = self._doc(self.thu_muc / "giong.json", {})
+        tong = float(self._info()["duration"])
+        if not giong:
+            self._ghi("lich.json", [])
+            return "không có câu nào cần lồng tiếng"
+        cau = {str(c["id"]): c for c in self._cau()}
+        do_dai = {k: v["den"] - v["tu"] for k, v in giong.items()}
+        lich = xep_lich([cau[k] for k in giong if k in cau], do_dai, tong, self.cfg)
+        chong = kiem_tra_chong(lich, self.cfg)
+        if chong:                                          # không bao giờ được xảy ra — mục 10.2 bước 6
+            raise can_xem("xep_giong", f"Lịch giọng có chỗ chồng tiếng: {chong[:3]}", "Gửi tui file nhat_ky.txt.")
+        clip = {k: (self.thu_muc / "giong" / v["file"], v["tu"], v["den"]) for k, v in giong.items()}
+        kq = dung_ranh(lich, clip, tong, str(self.cfg["ffmpeg"]["ffmpeg"]), self.thu_muc / "ranh_giong.wav",
+                       self.cfg, lambda p: self._tien_do("xep_giong", p))
+        if kq["chong"]:
+            raise can_xem("xep_giong", f"Rãnh giọng có chỗ chồng tiếng: {kq['chong'][:3]}", "Gửi tui file nhat_ky.txt.")
+        luu_lich(lich, self.thu_muc / "lich.json")
+        n_sua = bao_cao_can_sua(lich, cau, self.thu_muc / "can_sua.xlsx")
+        nhanh = sum(1 for v in lich if v.toc_do > 1.0)
+        return f"{kq['so_cau']} câu, 0 chỗ chồng tiếng; {nhanh} câu đọc nhanh hơn, {n_sua} câu CẦN SỬA (cắt đuôi)"
+
+    # ---------------- 3. trộn âm ----------------
+    def tron_am(self) -> str:
+        """Tiếng gốc (giữ nguyên 2 kênh — kể cả phim đảo sóng âm một kênh) hạ nhỏ ở đoạn có thoại + rãnh giọng Việt."""
+        info = self._info()
+        tong = float(info["duration"])
+        ranh = self.thu_muc / "ranh_giong.wav"
+        ra = self.thu_muc / "am_thanh_tron.wav"
+        tam = self.thu_muc / "am_thanh_tron.dang_ghi.wav"
+        SR = 48000
+        dc = self.cfg.get("dub") or {}
+        ha = 10 ** (float(dc.get("duck_db", -17.0)) / 20)
+        dem = float(dc.get("pad", 0.15))
+        cua_so = []
+        for c in self._cau():
+            if c.get("zh") and (c.get("vi") or c.get("speak_start") is not None):
+                a = c["speak_start"] if c.get("speak_start") is not None else c["start"]
+                b = c["speak_end"] if c.get("speak_end") is not None else c["end"]
+                cua_so.append((max(0.0, a - dem), b + dem))
+        for v in self._doc(self.thu_muc / "lich.json", []):
+            if v["dai"] > 0:
+                cua_so.append((max(0.0, v["bat_dau"] - dem), v["bat_dau"] + v["dai"] + dem))
+        n = int(math.ceil(tong * SR))
+        giong = wave.open(str(ranh)) if ranh.exists() else None     # đọc từng khối, không nạp cả rãnh vào RAM
+        doc = None
+        if info.get("has_audio", True):
+            doc = subprocess.Popen([str(self.cfg["ffmpeg"]["ffmpeg"]), "-v", "error", "-nostdin", "-i", str(self.video),
+                                    "-vn", "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"], stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=_KHONG_CUA_SO)
+        khoi = SR * 30
+        min_k = np.ones(int(0.1 * SR), dtype=np.float32) / int(0.1 * SR)
+        try:
+            with wave.open(str(tam), "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(SR)
+                for b0 in range(0, n, khoi):
+                    b1 = min(n, b0 + khoi)
+                    m = b1 - b0
+                    tron = np.zeros((m, 2), dtype=np.float32)
+                    if giong is not None:
+                        v = np.frombuffer(giong.readframes(m), dtype="<i2").astype(np.float32) / 32767
+                        tron[:v.size] += v[:, None]
+                    if doc is not None:
+                        raw = doc.stdout.read(m * 8)
+                        nen = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2) if raw else np.zeros((0, 2))
+                        if nen.shape[0] < m:
+                            nen = np.vstack([nen, np.zeros((m - nen.shape[0], 2), np.float32)])
+                        bao = np.ones(m + 2 * min_k.size, dtype=np.float32)
+                        for a, z in cua_so:
+                            i0, i1 = int(a * SR) - b0 + min_k.size, int(z * SR) - b0 + min_k.size
+                            if i1 > 0 and i0 < bao.size:
+                                bao[max(0, i0):max(0, i1)] = ha
+                        bao = np.convolve(bao, min_k, mode="same")[min_k.size:min_k.size + m]
+                        tron += nen * bao[:, None]
+                    dinh = float(np.max(np.abs(tron))) if m else 0.0
+                    if dinh > 0.97:                              # chống méo khi cộng giọng + tiếng nền
+                        tron = np.tanh(tron * 0.9) / np.tanh(0.9) * 0.97
+                    w.writeframes((np.clip(tron, -1, 1) * 32767).astype("<i2").tobytes())
+                    self._tien_do("tron_am", int(b1 / n * 100))
+        finally:
+            if giong is not None:
+                giong.close()
+            if doc is not None:
+                doc.stdout.close()
+                doc.kill()
+                doc.wait()
+        tam.replace(ra)
+        return f"hạ tiếng gốc {dc.get('duck_db', -17.0)} dB ở {len(cua_so)} đoạn có thoại"
+
+    # ---------------- 4. phụ đề ----------------
+    def phu_de(self) -> str:
+        from ..script_io import Line
+        from ..subs import build_ass, build_srt
+        info = self._info()
+        lines = []
+        for c in self._cau():
+            if not c.get("vi"):
+                continue
+            d = {k: c.get(k) for k in Line.__dataclass_fields__ if k in c}
+            ln = Line(**{**d, "bbox": tuple(c["bbox"]) if c.get("bbox") else None})
+            lines.append(replace(ln, vi=c["vi"]))
+        ghi_nguyen_tu(self.thu_muc / "phu_de.ass", build_ass(lines, info["width"], info["height"], self.cfg))
+        ghi_nguyen_tu(self.thu_muc / "phu_de.srt", build_srt(lines, self.cfg))
+        return f"{len(lines)} câu, che {sum(1 for l in lines if l.cover)} chỗ chữ Trung"
+
+    # ---------------- 5. ghép video ----------------
+    def ghep(self) -> str:
+        from ..ffmpeg_tools import encoder_args, probe, run_ffmpeg
+        info = self._info()
+        ff = self.cfg["ffmpeg"]
+        ra_dir: Path = self.cfg["output_dir"]
+        ra_dir.mkdir(parents=True, exist_ok=True)
+        ten = ten_thanh_pham(self.video.name)
+        dich = ra_dir / ten
+        tam = self.thu_muc / "thanh_pham.dang_ghi.mp4"
+        tam.unlink(missing_ok=True)
+        am = self.thu_muc / "am_thanh_tron.wav"
+        args = ["-i", str(self.video), "-i", str(am), "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=phu_de.ass",
+                *encoder_args("libx264", int(ff.get("crf", 20)), str(ff.get("preset", "veryfast"))),
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", str(ff.get("audio_bitrate", "192k")),
+                "-t", f"{float(info['duration']):.3f}", "-movflags", "+faststart", "-f", "mp4", str(tam)]
+        ma, loi = run_ffmpeg(str(ff["ffmpeg"]), args, self.thu_muc, float(info["duration"]),
+                             lambda p: self._tien_do("ghep", p))
+        if ma != 0:
+            tam.unlink(missing_ok=True)
+            raise tam_thoi("ghep", f"FFmpeg ghép video lỗi: {loi.strip()[-300:]}")
+        ra = probe(str(ff["ffprobe"]), tam)
+        if abs(ra["duration"] - float(info["duration"])) > 1.0:
+            raise tam_thoi("ghep", f"Video ghép ra dài {ra['duration']:.1f} giây, video gốc {info['duration']:.1f} giây.")
+        goc = self.video.stem
+        try:
+            thu_lai(lambda: tam.replace(dich), 5, 2.0)
+            for f, dich_phu in ((self.thu_muc / "phu_de.srt", ra_dir / f"{goc}.vi.srt"),
+                                (self.thu_muc / "can_sua.xlsx", ra_dir / f"{goc}.can_sua.xlsx")):
+                if f.exists():
+                    thu_lai(lambda f=f, d=dich_phu: d.write_bytes(f.read_bytes()), 5, 2.0)
+        except OSError as e:
+            if la_loi_khoa(e):
+                raise tam_thoi("ghep", f"File thành phẩm đang mở ở chương trình khác ({e}).",
+                               "Đóng trình xem phim đang mở file đó; VietDub sẽ tự thử lại.")
+            raise
+        self._ghi("ghep.json", {"thanh_pham": str(dich)})
+        return f"{dich.name} ({doi_giay(ra['duration'])})"
+
+
+def luu_ban_dich(thu_muc: Path, cau: dict[str, dict], du: bool, canh_bao: list) -> None:
+    ghi_nguyen_tu(thu_muc / "ban_dich.json", json.dumps({"du": du, "cau": cau, "canh_bao": canh_bao,
+                                                         "luc": time.time()}, ensure_ascii=False, indent=1))
+
+

@@ -53,8 +53,21 @@ def run_ffmpeg(ffmpeg: str, args: list[str], cwd: Path, duration: float,
     log_label (vd "Ghép video"): nếu có, in thêm tiến độ % ra CMD mỗi khi nhảy 10%."""
     cmd = [ffmpeg, "-y", "-hide_banner", "-nostdin", "-progress", "pipe:1", "-nostats", *args]
     log.debug("ffmpeg: %s", " ".join(cmd))
-    proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+    proc = subprocess.Popen(cmd, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                            creationflags=_NO_WINDOW)
+    # Đọc stderr ở luồng riêng: ffmpeg (bộ vẽ phụ đề libass) in nhiều dòng ra stderr; không ai đọc thì ống đầy
+    # (trên Windows chỉ ~4 KB) -> ffmpeg đứng chờ -> TREO ở bước ghép video (đo trên Windows của GitHub, 08/12).
+    import collections
+    import threading
+    duoi: collections.deque = collections.deque(maxlen=200)
+
+    def _doc_loi():
+        assert proc.stderr is not None
+        for dong in proc.stderr:
+            duoi.append(dong)
+    t_loi = threading.Thread(target=_doc_loi, daemon=True)
+    t_loi.start()
     last_pct = -1
     log_p = make_percent_logger(log, log_label) if log_label else None
     assert proc.stdout is not None
@@ -73,6 +86,6 @@ def run_ffmpeg(ffmpeg: str, args: list[str], cwd: Path, duration: float,
                     log_p(pct)
     if log_p:
         log_p(100)
-    stderr = proc.stderr.read() if proc.stderr else ""
     proc.wait()
-    return proc.returncode, stderr[-1500:]
+    t_loi.join(10)
+    return proc.returncode, "".join(duoi)[-1500:]

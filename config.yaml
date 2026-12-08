@@ -1,4 +1,6 @@
 # VietDubAuto - bản đầy đủ (giai đoạn 1-5)
+dieu_phoi:
+  cong: 5050                     # cổng trang trạng thái của bản mới (bản v15 dùng 5000) — http://127.0.0.1:5050
 # Đường dẫn tương đối tính từ thư mục chứa file này. Mục nào bạn xóa đi sẽ dùng giá trị mặc định.
 paths:
   input_dir: "Video gốc"
