@@ -66,14 +66,31 @@ class OcrEngine:
                 self._new = RapidOCR()
 
     def run(self, img: np.ndarray) -> list[tuple[list[list[float]], str, float]]:
+        # use_cls=False: bỏ bước xoay chữ lộn ngược — phụ đề không bao giờ lộn ngược, đỡ tốn thời gian
         if self._old is not None:
-            res, _ = self._old(img)
+            res, _ = self._old(img, use_cls=False)
             return [(b, t, float(s)) for b, t, s in (res or [])]
-        out = self._new(img)
+        out = self._new(img, use_cls=False)
         if out is None or getattr(out, "boxes", None) is None:
             return []
         return [(b.tolist() if hasattr(b, "tolist") else b, t, float(s))
                 for b, t, s in zip(out.boxes, out.txts, out.scores)]
+
+    def doc_vung(self, anh: list[np.ndarray]) -> list[tuple[str, float]] | None:
+        """CHỈ ĐỌC chữ trong các ô đã biết vị trí (bỏ bước tìm chữ — bước tốn thời gian nhất).
+        Trả None nếu bản RapidOCR này không làm được (khi đó cứ quét đầy đủ như cũ)."""
+        try:
+            if self._old is not None:
+                res, _ = self._old.text_rec(anh)
+                return [(str(t), float(sc)) for t, sc in res]
+            out = []
+            for a in anh:
+                r = self._new(a, use_det=False, use_cls=False, use_rec=True)
+                out.append((str(r.txts[0]), float(r.scores[0])) if r is not None and r.txts else ("", 0.0))
+            return out
+        except Exception as e:                      # bản thư viện khác: không dùng được cách nhanh
+            log.debug("Không đọc lại tại chỗ được: %s", e)
+            return None
 
 
 def _read_frames(ffmpeg: str, src: Path, fps: float, cx: int, cy: int, cw: int, ch: int,
@@ -120,16 +137,23 @@ def _xep_thu_tu(keep: list[tuple]) -> list[tuple]:
     return out
 
 
-def _frame_text(engine: OcrEngine, frame: np.ndarray, off: tuple[int, int], W: int, H: int, oc: dict):
-    """OCR một khung đã cắt; lọc watermark lệch tâm, chữ quá nhỏ/to, độ tin cậy thấp. Trả (text, bbox) hoặc None."""
-    keep = []
+def _them_vien(frame: np.ndarray, H: int, oc: dict) -> tuple[np.ndarray, int]:
+    """Thêm viền quanh vùng cắt: chữ sát mép vùng cắt hay bị bộ tìm chữ bỏ sót đầu câu (thử trên video mẫu:
+    không viền -> mất '陛下，' / thêm chữ lạ; có viền -> đọc đủ)."""
     pad = int(round(float(oc.get("dem_vien", 0)) * H))
-    if pad > 0:
-        # Thêm viền quanh vùng cắt: chữ sát mép vùng cắt hay bị bộ tìm chữ bỏ sót đầu câu (thử trên video mẫu:
-        # không viền -> mất '陛下，' / thêm chữ lạ; có viền -> đọc đủ).
-        import cv2
-        frame = cv2.copyMakeBorder(frame, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
-        off = (off[0] - pad, off[1] - pad)
+    if pad <= 0:
+        return frame, 0
+    import cv2
+    return cv2.copyMakeBorder(frame, pad, pad, pad, pad, cv2.BORDER_REPLICATE), pad
+
+
+def _frame_text(engine: OcrEngine, frame: np.ndarray, off: tuple[int, int], W: int, H: int, oc: dict,
+                pad: int = 0):
+    """OCR một khung đã cắt (đã thêm viền `pad`); lọc watermark lệch tâm, chữ quá nhỏ/to, độ tin cậy thấp.
+    Trả (text, bbox, vung) hoặc None. vung = các ô chữ (x0, y0, x1, y1) tính theo điểm ảnh của khung đã thêm viền,
+    xếp đúng thứ tự đọc — để khung sau chỉ cần đọc lại đúng các ô đó."""
+    keep = []
+    off = (off[0] - pad, off[1] - pad)
     for box, text, score in engine.run(frame):
         if score < oc["min_score"] or not text.strip():
             continue
@@ -143,14 +167,32 @@ def _frame_text(engine: OcrEngine, frame: np.ndarray, off: tuple[int, int], W: i
             continue                       # logo/watermark nằm lệch, không phải phụ đề
         if not _CJK.search(text) and len(_norm(text)) < 2:
             continue
-        keep.append((y0, x0, x1, y1, text))
+        o = (int(min(p[0] for p in box)), int(min(p[1] for p in box)),
+             int(max(p[0] for p in box)) + 1, int(max(p[1] for p in box)) + 1)
+        keep.append((y0, x0, x1, y1, text, o))
     if not keep:
         return None
     keep = _xep_thu_tu(keep)
     text = "".join(k[4] for k in keep)
     bx0, bx1 = min(k[1] for k in keep), max(k[2] for k in keep)
     by0, by1 = min(k[0] for k in keep), max(k[3] for k in keep)
-    return text, (bx0, by0, bx1 - bx0, by1 - by0)
+    return text, (bx0, by0, bx1 - bx0, by1 - by0), [k[5] for k in keep]
+
+
+def _doc_lai(engine: OcrEngine, frame: np.ndarray, vung: list[tuple[int, int, int, int]], oc: dict) -> str | None:
+    """Đọc lại chữ đúng tại các ô của lần quét đầy đủ trước (không tìm chữ). Trả chữ đọc được, hoặc None nếu
+    ô nào đọc không rõ (độ tin cậy thấp) — khi đó phải quét đầy đủ."""
+    hh, ww = frame.shape[:2]
+    anh = []
+    for x0, y0, x1, y1 in vung:
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(ww, x1), min(hh, y1)
+        if x1 - x0 < 4 or y1 - y0 < 4:
+            return None
+        anh.append(np.ascontiguousarray(frame[y0:y1, x0:x1]))
+    kq = engine.doc_vung(anh)
+    if not kq or any(sc < oc["min_score"] or not t.strip() for t, sc in kq):
+        return None
+    return "".join(t for t, _ in kq)
 
 
 def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], None] | None = None,
@@ -176,6 +218,8 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
     prev_res = None
     have_prev = False
     n_ocr = 0
+    n_doc_lai = 0
+    doc_lai = bool(oc.get("doc_lai_tai_cho", True))
     log_p = make_progress_logger(log, "Quét chữ", "khung")
 
     def close(c, cuoi: bool = False):
@@ -206,11 +250,22 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
             if reuse:
                 res = prev_res
             else:
-                res = _frame_text(engine, frame, (cx, cy), W, H, oc)
-                n_ocr += 1
-                prev_mask, prev_res, have_prev = mask, res, True
+                khung, pad = _them_vien(frame, H, oc)
+                # Nền phía sau phụ đề chuyển động (phim AI) thì khung nào cũng "khác" khung trước. Thay vì tìm chữ
+                # lại từ đầu (rất tốn thời gian), đọc lại đúng các ô chữ cũ: vẫn ra đúng câu cũ thì dùng lại.
+                if doc_lai and prev_res:
+                    t2 = _doc_lai(engine, khung, prev_res[2], oc)
+                    if t2 is not None and _norm(t2) == _norm(prev_res[0]):
+                        res = prev_res
+                        reuse = True
+                        n_doc_lai += 1
+                        prev_mask = mask
+                if not reuse:
+                    res = _frame_text(engine, khung, (cx, cy), W, H, oc, pad)
+                    n_ocr += 1
+                    prev_mask, prev_res, have_prev = mask, res, True
         if res:
-            text, bbox = res
+            text, bbox = res[0], res[1]
             same = cur is not None and difflib.SequenceMatcher(
                 None, _norm(text), _norm(cur["texts"][-1])).ratio() >= oc["similarity"]
             if same:
@@ -228,10 +283,12 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
                 progress(min(99, int(i / total * 100)))
             log_p(i, total)
     close(cur, cuoi=giu_cuoi and cur is not None and cur["end"] >= bat_dau + dai - 1.5 / fps)
-    log.info("OCR: %d đoạn chữ, %d lần OCR thật trên %d khung", len(segs), n_ocr, n_khung)
+    log.info("OCR: %d đoạn chữ, %d lần tìm chữ, %d lần đọc lại tại chỗ, trên %d khung", len(segs), n_ocr,
+             n_doc_lai, n_khung)
     if thong_ke is not None:
         thong_ke["so_khung"] = thong_ke.get("so_khung", 0) + n_khung
         thong_ke["so_lan_ocr"] = thong_ke.get("so_lan_ocr", 0) + n_ocr
+        thong_ke["so_lan_doc_lai"] = thong_ke.get("so_lan_doc_lai", 0) + n_doc_lai
     return segs
 
 

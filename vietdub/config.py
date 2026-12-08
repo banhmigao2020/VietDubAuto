@@ -21,7 +21,8 @@ DEFAULTS = {
             "mask_scale": 2, "reuse_abs": 14, "merge_gap": 0.45, "min_duration": 0.3,
             "similarity": 0.7, "min_h_ratio": 0.02, "max_h_ratio": 0.14,
             "dem_vien": 0.03,              # viền thêm quanh vùng cắt (tỉ lệ chiều cao khung), 0 = như bản cũ
-            "gioi_han_tim_chu": 960},      # cạnh dài nhất của ảnh khi tìm chữ; 0 = như bản cũ (chậm ~8 lần)
+            "gioi_han_tim_chu": 960,       # cạnh dài nhất của ảnh khi tìm chữ; 0 = như bản cũ (chậm ~8 lần)
+            "doc_lai_tai_cho": True},      # chữ chưa đổi thì chỉ đọc lại tại chỗ cũ, không tìm chữ lại
     "match": {"overlap_tol": 1.5},
     "translate": {
         "enabled": True,

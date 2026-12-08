@@ -31,6 +31,7 @@ class BaoCao:
     def __init__(self):
         self.dong: list[str] = []
         self.so_loi = 0
+        self.so_canh_bao = 0
 
     def in_(self, s: str = "") -> None:
         print(s, flush=True)
@@ -39,6 +40,8 @@ class BaoCao:
     def muc(self, ket_qua: str, ten: str, chi_tiet: str = "") -> None:
         if ket_qua == LOI:
             self.so_loi += 1
+        elif ket_qua == CB:
+            self.so_canh_bao += 1
         self.in_(f"  [{ket_qua:^9}] {ten}" + (f" — {chi_tiet}" if chi_tiet else ""))
 
 
@@ -141,6 +144,25 @@ def chay_luot_1(bc: BaoCao, cfg: dict, video: Path, thu_muc: Path, thu_muc_xuat:
     return kq
 
 
+def _bao_nghe_tieng(bc: BaoCao, thu_muc: Path, kq: dict, so_cau_mong: int | None = None) -> None:
+    """Nghe ra 0 câu (hoặc quá ít so với mẫu) với video có tiếng là CẢNH BÁO, không phải ĐẠT."""
+    asr = json.loads((thu_muc / "nghe_tieng.json").read_text(encoding="utf-8"))
+    tg = kq.get("thoi_gian", {}).get("nghe_tieng", {})
+    ghi_chu = tg.get("ghi_chu", "")
+    cd = thu_muc / "nghe_tieng_chan_doan.json"
+    chi_tiet = f" · chẩn đoán: {cd.read_text(encoding='utf-8').strip()}" if cd.exists() else ""
+    chi_tiet = chi_tiet.replace("\n", " ")
+    if "tắt" in ghi_chu or "không có tiếng" in ghi_chu:
+        bc.muc(TT, "Nghe tiếng", ghi_chu)
+    elif not asr:
+        bc.muc(CB, "Nghe tiếng", f"video có tiếng mà nghe ra 0 câu — {ghi_chu}{chi_tiet}")
+    elif so_cau_mong and len(asr) < so_cau_mong - 1:
+        bc.muc(CB, "Nghe tiếng", f"chỉ nghe ra {len(asr)}/{so_cau_mong} câu mẫu (giọng máy đọc) — {ghi_chu}"
+                                 f"{chi_tiet}")
+    else:
+        bc.muc(DAT, "Nghe tiếng", f"nghe ra {len(asr)} câu — {ghi_chu}")
+
+
 def kiem_video_mau(bc: BaoCao, cfg: dict) -> None:
     bc.in_("")
     bc.in_("3) Chạy thử video mẫu 10 giây (4 câu tiếng Trung)")
@@ -159,13 +181,7 @@ def kiem_video_mau(bc: BaoCao, cfg: dict) -> None:
                   default=0)
         dung += tot >= 0.6
     bc.muc(DAT if dung >= 3 else LOI, "Quét chữ", f"đọc ra {len(ocr)} câu, khớp {dung}/{len(mong)} câu mẫu")
-    asr = json.loads((thu_muc / "nghe_tieng.json").read_text(encoding="utf-8"))
-    tg = kq.get("thoi_gian", {}).get("nghe_tieng", {})
-    if "tắt" in tg.get("ghi_chu", ""):
-        bc.muc(TT, "Nghe tiếng", tg.get("ghi_chu", ""))
-    else:
-        bc.muc(DAT, "Nghe tiếng", f"chạy được, nghe ra {len(asr)} câu (giọng máy đọc nên có thể nghe sai — "
-                                  "chỉ kiểm tra là chạy được)")
+    _bao_nghe_tieng(bc, thu_muc, kq, so_cau_mong=len(mong))
     bc.muc(DAT if Path(kq["xlsx"]).exists() else LOI, "Xuất file cần dịch", Path(kq["xlsx"]).name)
 
 
@@ -186,6 +202,7 @@ def kiem_video_cua_fen(bc: BaoCao, cfg: dict, video: Path) -> None:
     bc.in_(f"    Video dài {info['duration'] / 60:.1f} phút. Thời gian từng bước (giây xử lý cho 1 phút phim):")
     for b, x in kq["thoi_gian"].items():
         bc.in_(f"      {b:<14} {x['giay']:>8.1f} giây  ({x['giay'] / phut:6.1f} giây/phút phim)  {x['ghi_chu']}")
+    _bao_nghe_tieng(bc, thu_muc, kq)
     bc.muc(DAT, "File cần dịch", f"{kq['xlsx']}  và  {Path(kq['txt']).name}")
 
 
@@ -215,7 +232,9 @@ def main(argv: list[str] | None = None) -> int:
         bc.muc(LOI, "Kiểm tra bị dừng", f"{type(e).__name__}: {e}")
         bc.in_(traceback.format_exc())
     bc.in_("")
-    bc.in_(f"KẾT LUẬN: {'ĐẠT HẾT' if bc.so_loi == 0 else f'CÓ {bc.so_loi} LỖI'}")
+    ket = 'ĐẠT HẾT' if bc.so_loi == 0 else f'CÓ {bc.so_loi} LỖI'
+    bc.in_(f"KẾT LUẬN: {ket}" + (f" — có {bc.so_canh_bao} CẢNH BÁO, xem các dòng [CẢNH BÁO] ở trên"
+                                 if bc.so_canh_bao else ""))
     try:
         Path(a.ra).write_text("\n".join(bc.dong) + "\n", encoding="utf-8-sig")
         print(f"(Đã lưu vào {a.ra})")

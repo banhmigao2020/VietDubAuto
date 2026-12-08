@@ -31,13 +31,26 @@ def extract_audio(ffmpeg: str, video: Path, out_wav: Path, sr: int = 16000) -> P
     return out_wav
 
 
-def _funasr(wav: Path, cfg: dict) -> list[AsrSeg]:
+def _funasr(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg]:
+    """chan_doan (không bắt buộc): ghi lại FunASR trả về những gì — để biết vì sao ra 0 câu."""
     from funasr import AutoModel
     # hub="hf" tải mô hình từ Hugging Face thay vì ModelScope (thường nhanh hơn nhiều ở VN/ĐNA);
     # chỉ ảnh hưởng lần tải đầu tiên, có thể đổi lại "ms" trong config.yaml (asr.hub) nếu cần.
     model = AutoModel(model="paraformer-zh", vad_model="fsmn-vad", punc_model="ct-punc",
                       device=cfg["asr"]["device"], hub=cfg["asr"].get("hub", "hf"), disable_update=True)
     res = model.generate(input=str(wav), batch_size_s=300, sentence_timestamp=True)
+    if chan_doan is not None:
+        try:
+            ds = list(res or [])
+            chan_doan["so_muc"] = len(ds)
+            chan_doan["cac_khoa"] = sorted({str(k) for it in ds if isinstance(it, dict) for k in it})
+            chan_doan["so_chu"] = sum(len(str(it.get("text") or "")) for it in ds if isinstance(it, dict))
+            chan_doan["so_cau_co_moc"] = sum(len(it.get("sentence_info") or []) for it in ds
+                                             if isinstance(it, dict))
+            chan_doan["so_moc_chu"] = sum(len(it.get("timestamp") or []) for it in ds if isinstance(it, dict))
+            chan_doan["chu_dau"] = str((ds[0].get("text") if ds and isinstance(ds[0], dict) else "") or "")[:60]
+        except Exception as e:
+            chan_doan["loi_chan_doan"] = str(e)[:200]
     segs: list[AsrSeg] = []
     for item in res or []:
         info = item.get("sentence_info")
@@ -71,7 +84,7 @@ def _funasr(wav: Path, cfg: dict) -> list[AsrSeg]:
     return segs
 
 
-def _whisper(wav: Path, cfg: dict) -> list[AsrSeg]:
+def _whisper(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg]:
     from faster_whisper import WhisperModel
     a = cfg["asr"]
     model = WhisperModel(a["whisper_model"], device=a["device"], compute_type=a["whisper_compute"])

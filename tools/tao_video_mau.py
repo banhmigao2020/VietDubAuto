@@ -4,6 +4,7 @@ Chỉ dùng khi phát triển (cần font chữ Hán và espeak-ng); file kết 
 trong kho, fen không cần chạy file này.
 
 Chạy:  python tools/tao_video_mau.py [đường_dẫn_font.ttc]
+       python tools/tao_video_mau.py --nen-dong [đường_dẫn_font.ttc]   (video nền chuyển động, không tiếng)
 """
 from __future__ import annotations
 
@@ -46,8 +47,56 @@ def _khung(font: ImageFont.FreeTypeFont, chu: str | None) -> Image.Image:
     return im
 
 
+# Video thứ hai: nền CHUYỂN ĐỘNG sáng phía sau phụ đề (giống phim AI) — để đo cách quét chữ có dùng lại được
+# kết quả khi chữ không đổi hay không. Không có tiếng.
+RA_NEN_DONG = GOC / "mau" / "video_mau_nen_dong.mp4"
+CAU_NEN_DONG = [
+    (0.5, 3.2, "他们要找的是鹤发童颜的道门高人"),
+    (3.5, 5.8, "可师傅明明是个白面书生"),
+    (6.0, 8.6, "这一见面假秘籍和假高人全得穿帮"),
+    (9.5, 12.0, "三日之内长安粮价必降"),
+    (12.3, 15.4, "我在石炭商行的全部股份拱手相让"),
+    (15.8, 19.2, "舍掉一点小利换来一整条街的生意"),
+]
+
+
+def tao_nen_dong(font: ImageFont.FreeTypeFont) -> None:
+    import math
+    so_khung = int(20.0 * FPS)
+    with tempfile.TemporaryDirectory() as t:
+        tm = Path(t)
+        for k in range(so_khung):
+            tg = k / FPS
+            im = Image.new("RGB", (W, H))
+            d = ImageDraw.Draw(im)
+            for y in range(0, H, 4):
+                d.rectangle([0, y, W, y + 4], fill=(40 + y // 10, 60 + y // 14, 90 + y // 9))
+            for i in range(5):                     # các đốm sáng trôi qua vùng phụ đề
+                cx = (W * (0.15 + 0.2 * i) + 260 * math.sin(tg * 0.9 + i)) % W
+                cy = H * 0.82 + 70 * math.sin(tg * 1.3 + 2 * i)
+                r = 90 + 30 * math.sin(tg + i)
+                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(235, 225, 200))
+            chu = next((c for a, b, c in CAU_NEN_DONG if a <= tg < b), None)
+            if chu:
+                rong = d.textlength(chu, font=font)
+                d.text(((W - rong) / 2, 600), chu, font=font, fill=(255, 255, 255), stroke_width=3,
+                       stroke_fill=(0, 0, 0))
+            im.save(tm / f"k{k:05d}.png")
+        _chay("ffmpeg", "-y", "-v", "error", "-framerate", str(FPS), "-i", str(tm / "k%05d.png"), "-c:v", "libx264",
+              "-preset", "slow", "-crf", "32", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(RA_NEN_DONG))
+    RA_NEN_DONG.with_suffix(".json").write_text(json.dumps(
+        [{"bat_dau": a, "ket_thuc": b, "tieng_trung": c} for a, b, c in CAU_NEN_DONG], ensure_ascii=False,
+        indent=1), encoding="utf-8")
+    print(RA_NEN_DONG, RA_NEN_DONG.stat().st_size, "byte")
+
+
 def main() -> None:
     font_p = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    if "--nen-dong" in sys.argv:
+        font_p = next((a for a in sys.argv[1:] if not a.startswith("--")),
+                      "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+        tao_nen_dong(ImageFont.truetype(font_p, 46))
+        return
     font = ImageFont.truetype(font_p, 46)
     RA.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:

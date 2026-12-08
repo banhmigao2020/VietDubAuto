@@ -5,7 +5,7 @@
 > | Phần | Nội dung | Trạng thái |
 > |---|---|---|
 > | 2.1 | Công cụ thử nguồn dịch (`THU_MODEL.bat`, 4 nguồn) | Đã xong (PR #2, #3); dừng ở đây, giữ để sau. Nhánh `gd2-1c-chuyen-huong` giữ nguyên |
-> | **2.2** | Lượt 1 thật + `KIEM_TRA.bat`, chia 3 PR (xem mục 3, phần 2.2): **2.2a** lượt 1 thật + đo thời gian + xuất file cần dịch · **2.2b** cách quét VideoSubFinder + so sánh · **2.2c** lấy phụ đề từ link | **2.2a đang làm** |
+> | **2.2** | Lượt 1 thật + `KIEM_TRA.bat`, chia 3 PR (xem mục 3, phần 2.2): **2.2a** lượt 1 thật + đo thời gian + xuất file cần dịch · **2.2b** quét chữ nhanh (đọc lại tại chỗ) + sửa nghe tiếng ra 0 câu · **2.2c** lấy phụ đề từ link | 2.2a xong (PR #4) · **2.2b đang làm** |
 > | **2.3** | Sửa đo thời gian / số tiếng + xếp lịch giọng (người dịch ngoài cần số tiếng tối đa đúng) | Sau 2.2 |
 > | **2.4** | **Dịch ngoài**: xuất `1. Can dich` (Excel + .txt chia phần + câu lệnh mẫu), trạng thái "Chờ bản dịch", nhận `2. Da dich` (Excel / .txt, tên bất kỳ, nhiều phần), nhận ra video theo mã phim, ghép theo ID, kiểm tra — test S12, S17–S21 | Sau 2.3 — **phần chính** |
 > | 2.6 | Nghe lại giọng (mặc định tắt) | Sau 2.4 |
@@ -56,7 +56,7 @@ Chia 3 PR:
 | PR | Nội dung | Test |
 |---|---|---|
 | **2.2a** | Lượt 1 thật trong tiến trình xử lý: kiểm tra video → quét chữ (lưu mỗi 60 giây phim) → nghe tiếng → gộp câu → **xuất file cần dịch** (Excel 3 sheet + .txt chia phần, mục 8.2 bản mô tả) → trạng thái **"Chờ bản dịch"** (mã thoát 5, không chiếm lượt). **Đo thời gian từng bước** (`thoi_gian.json` từng video + `_work\thoi_gian_cac_buoc.csv` chung). Phân loại lỗi tiếng Việt. `KIEM_TRA.bat` (+ kéo thả video của fen vào để chạy lượt 1 và đo tốc độ). Video mẫu 10 giây `mau/video_mau_10s.mp4` | L01, L03–L10 |
-| **2.2b** | Cách quét **VideoSubFinder + RapidVideOCR** làm tùy chọn trong config; công cụ `SO_SANH_QUET.bat` chạy các cách quét trên cùng một tập, so tốc độ và các câu khác nhau → fen chọn mặc định | sau |
+| **2.2b** | *(Sửa 08/12 tối theo kết quả `KIEM_TRA` trên phim thật của fen — fen chọn phương án 1 + đề xuất B)* **Quét chữ: đọc lại tại chỗ cũ** — nền sau phụ đề chuyển động (phim AI) khiến bản 2.2a phải tìm chữ ở 1175/1354 khung (72 giây cho mỗi phút phim); nay chữ chưa đổi thì chỉ đọc lại đúng các ô chữ cũ (bỏ bước tìm chữ), bỏ bước xoay chữ. **Nghe tiếng ra 0 câu** (FunASR trên máy fen): tự thử faster-whisper như v15, ghi chẩn đoán `nghe_tieng_chan_doan.json`, `KIEM_TRA` báo CẢNH BÁO. **VideoSubFinder: chưa làm** — người dùng báo chỉ chạy CPU ~90 giây/phút phim, chậm hơn cả bản 2.2a; chỉ thử nếu 2.2b chưa đủ nhanh | L11–L15 |
 | **2.2c** | **Phụ đề Trung lấy từ link** (mọi trang yt-dlp hỗ trợ): ưu tiên phụ đề người đăng → phụ đề AI → không có thì quét chữ; kiểm tra lệch giờ bằng cách quét 5 câu ngẫu nhiên. File `.srt` thả cạnh video cũng được | sau |
 
 **Phát hiện khi làm 2.2a (đã sửa, đo trên video mẫu):**
