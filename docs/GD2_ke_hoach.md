@@ -6,7 +6,8 @@
 > |---|---|---|
 > | 2.1 | Công cụ thử nguồn dịch (`THU_MODEL.bat`, 4 nguồn) | Đã xong (PR #2, #3); dừng ở đây, giữ để sau. Nhánh `gd2-1c-chuyen-huong` giữ nguyên |
 > | **2.2** | Lượt 1 thật + `KIEM_TRA.bat`, chia 3 PR (xem mục 3, phần 2.2): **2.2a** lượt 1 thật + đo thời gian + xuất file cần dịch · **2.2b** quét chữ nhanh (đọc lại tại chỗ) + sửa nghe tiếng ra 0 câu · **2.2c** lấy phụ đề từ link | 2.2a xong (PR #4) · **2.2b đang làm** |
-> | **2.3** | Sửa đo thời gian / số tiếng + xếp lịch giọng (người dịch ngoài cần số tiếng tối đa đúng) | Sau 2.2 |
+> | **2.3** | *(08/12 tối: fen duyệt hoãn 2.2c, làm 2.3 trước)* **2.3a** bảng câu sạch (`vietdub/core/bang_cau.py`): bỏ câu nghe được trùng chữ trên hình, mốc nói kẹp trong cửa sổ chữ ± 0,5 giây, cắt mốc chồng ở điểm giữa, gộp chữ nhấp nháy, SO_TIENG_TOI_DA (chưa có mốc nói thì ước theo số chữ Hán ÷ 4 chữ/giây, không vượt cửa sổ chữ), đếm số tiếng, chuẩn hóa lời đọc (số→chữ, bỏ ngoặc/emoji/tên người nói, bỏ từ lặp khi tiếng Trung không lặp, giữ từ láy có nghĩa) — test B01–B08 · **2.3b** hiệu chuẩn giọng + xếp lịch giọng không chồng + kiểm tra rãnh giọng + báo cáo CẦN SỬA | **2.3a đang làm** |
+> | 2.2c | Phụ đề Trung từ link | **Hoãn** (08/12): phim có phụ đề in cứng vẫn phải quét chữ để biết chỗ che; link chỉ thay được bước nghe tiếng (~3 giây/phút phim) |
 > | **2.4** | **Dịch ngoài**: xuất `1. Can dich` (Excel + .txt chia phần + câu lệnh mẫu), trạng thái "Chờ bản dịch", nhận `2. Da dich` (Excel / .txt, tên bất kỳ, nhiều phần), nhận ra video theo mã phim, ghép theo ID, kiểm tra — test S12, S17–S21 | Sau 2.3 — **phần chính** |
 > | 2.6 | Nghe lại giọng (mặc định tắt) | Sau 2.4 |
 > | 2.5 | Dịch 3 lượt tự động | **Tạm hoãn** |

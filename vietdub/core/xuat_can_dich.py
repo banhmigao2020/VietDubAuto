@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..util import fmt_srt_time
 from . import PHIEN_BAN
+from .bang_cau import so_tieng_toi_da, toc_do_giong
 from .fileops import thu_lai
 
 CAU_LENH_MAU = """Bạn là biên dịch viên lồng tiếng phim Trung Quốc cho khán giả Việt Nam.
@@ -47,17 +48,6 @@ def cau_lenh(ma: str, ten: str, moi_phan: int) -> str:
     return CAU_LENH_MAU.format(ma=ma, ten=ten, moi_phan=moi_phan)
 
 
-def so_tieng_toi_da(cau: dict, cfg: dict) -> int:
-    """TẠM (phần 2.3 sẽ thay bằng tốc độ giọng đo thật + mốc nói đã sửa):
-    làm tròn xuống(thời lượng nói × tốc độ giọng × 1,1). Thời lượng nói = mốc NÓI nếu có, không thì mốc CHỮ."""
-    l1 = cfg["luot_1"]
-    if cau.get("speak_start") is not None and cau.get("speak_end") is not None:
-        dai = cau["speak_end"] - cau["speak_start"]
-    else:
-        dai = cau["end"] - cau["start"]
-    return max(1, math.floor(max(dai, 0.3) * float(l1["toc_do_giong_tam"]) * float(l1["he_so_so_tieng"])))
-
-
 def _luu_doi_ten(tam: Path, dich: Path, lan: int, cho: float) -> None:
     thu_lai(lambda: os.replace(tam, dich), lan, cho)
 
@@ -73,7 +63,9 @@ def xuat(cau: list[dict], ten_video: str, ma: str, thu_muc_ra: Path, cfg: dict, 
     ten = Path(ten_video).stem
     goc = ten_file(ten_video, ma)
     thu_muc_ra.mkdir(parents=True, exist_ok=True)
-    hang = [(int(c["id"]), fmt_srt_time(c["start"]), c["zh"], so_tieng_toi_da(c, cfg)) for c in cau]
+    toc_do, nguon_toc_do = toc_do_giong(cfg)
+    hang = [(int(c["id"]), fmt_srt_time(c["start"]), c["zh"], so_tieng_toi_da(c, cfg, toc_do), c.get("note") or "")
+            for c in cau]
     lenh = cau_lenh(ma, ten, moi_phan)
 
     # ---------- Excel ----------
@@ -86,7 +78,7 @@ def xuat(cau: list[dict], ten_video: str, ma: str, thu_muc_ra: Path, cfg: dict, 
     for c in ws[1]:
         c.font = dam
     for h in hang:
-        ws.append([h[0], h[1], h[2], h[3], None, None])
+        ws.append([h[0], h[1], h[2], h[3], None, h[4] or None])
         ws.cell(ws.max_row, 5).fill = vang
     for cot, rong in zip("ABCDEF", (7, 14, 46, 10, 52, 20)):
         ws.column_dimensions[cot].width = rong
@@ -115,8 +107,9 @@ def xuat(cau: list[dict], ten_video: str, ma: str, thu_muc_ra: Path, cfg: dict, 
     for k, v in (("MA_PHIM", ma), ("TEN_VIDEO", ten_video), ("SO_CAU", len(hang)),
                  ("THOI_LUONG", fmt_srt_time(thoi_luong)), ("NGAY_XUAT", time.strftime("%d/%m/%Y %H:%M")),
                  ("PHIEN_BAN", PHIEN_BAN),
-                 ("GHI_CHU", "SO_TIENG_TOI_DA đang tính tạm (5 tiếng/giây); sẽ chính xác hơn sau phần "
-                             "hiệu chuẩn giọng. Lời Trung do máy nhận dạng, có thể sai chữ.")):
+                 ("TOC_DO_GIONG", f"{toc_do:g} tiếng/giây ({nguon_toc_do})"),
+                 ("GHI_CHU", "SO_TIENG_TOI_DA = thời lượng nói × tốc độ giọng × 1,1 (chưa có mốc nói thì ước theo số "
+                             "chữ Hán). Lời Trung do máy nhận dạng, có thể sai chữ.")):
         tt.append([k, v])
     tt.column_dimensions["A"].width = 14
     tt.column_dimensions["B"].width = 90
