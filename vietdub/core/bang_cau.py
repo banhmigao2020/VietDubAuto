@@ -13,11 +13,9 @@
 from __future__ import annotations
 
 import difflib
-import json
 import math
 import re
 from dataclasses import asdict
-from pathlib import Path
 
 from ..asr import AsrSeg
 from ..ocr import OcrSeg
@@ -116,16 +114,14 @@ def gop_cau(ocr: list[OcrSeg], asr: list[AsrSeg], cfg: dict, thong_ke: dict | No
 
 # ======================= số tiếng =======================
 def toc_do_giong(cfg: dict) -> tuple[float, str]:
-    """(số tiếng/giây, nguồn). Có kết quả hiệu chuẩn giọng (phần 2.3b) thì dùng, chưa có thì dùng số tạm."""
-    p = Path(str(cfg.get("voice_wav", ""))).with_suffix(".toc_do.json") if cfg.get("voice_wav") else None
-    if p is not None and p.exists():
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-            if float(d.get("tieng_moi_giay", 0)) > 0:
-                return float(d["tieng_moi_giay"]), "đo giọng mẫu"
-        except Exception:
-            pass
-    return float(cfg["luot_1"]["toc_do_giong_tam"]), "tạm"
+    """(số tiếng/giây, nguồn). Có kết quả hiệu chuẩn giọng còn khớp file giọng mẫu (phần 2.3b) thì dùng,
+    chưa có thì dùng số tạm."""
+    if cfg.get("voice_wav"):
+        from .hieu_chuan import doc_ket_qua
+        d = doc_ket_qua(cfg)
+        if d:
+            return float(d["tieng_moi_giay"]), f"đo giọng mẫu ngày {d.get('ngay', '?')}"
+    return float(cfg["luot_1"]["toc_do_giong_tam"]), "tạm — chưa hiệu chuẩn giọng"
 
 
 def so_tieng_toi_da(cau: dict, cfg: dict, toc_do: float | None = None) -> int:

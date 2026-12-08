@@ -114,9 +114,6 @@ def kiem_moi_truong(bc: BaoCao, cfg: dict) -> None:
             except OSError:
                 ok = False
         bc.muc(DAT if ok else LOI, nhan, str(p))
-    giong = Path(cfg["voice_wav"])
-    bc.muc(TT if giong.exists() else CB, "Giọng mẫu (cần cho lượt 2 — lồng tiếng)",
-           str(giong) if giong.exists() else f"chưa có {giong}")
     bc.muc(TT, "Dịch", "dịch ngoài bằng ChatGPT / Claude — không cần key")
 
 
@@ -206,6 +203,44 @@ def kiem_video_cua_fen(bc: BaoCao, cfg: dict, video: Path) -> None:
     bc.muc(DAT, "File cần dịch", f"{kq['xlsx']}  và  {Path(kq['txt']).name}")
 
 
+def kiem_giong(bc: BaoCao, cfg: dict, lam_lai: bool) -> None:
+    """Hiệu chuẩn giọng (mục 9.2): đo giọng mẫu đọc bao nhiêu tiếng/giây + mỗi câu tạo giọng mất bao lâu."""
+    from vietdub.core.hieu_chuan import CAU_MAU, doc_ket_qua, file_ket_qua, hieu_chuan
+    from vietdub.tts import TtsUnavailable, make_engine
+    bc.in_("")
+    bc.in_("5) Giọng mẫu và hiệu chuẩn giọng (cần cho lượt 2 — lồng tiếng)")
+    if not Path(cfg["voice_wav"]).exists():
+        bc.muc(CB, "Giọng mẫu", f"chưa có {cfg['voice_wav']} — đặt file giọng 3–8 giây vào đó rồi chạy lại KIEM_TRA")
+        return
+    cu = None if lam_lai else doc_ket_qua(cfg, str(cfg["tts"]["engine"]))
+    if cu:
+        bc.muc(DAT, "Hiệu chuẩn giọng", f"{cu['tieng_moi_giay']} tiếng/giây, tạo mỗi câu ~{cu['giay_tao_moi_cau']} "
+                                        f"giây (đo ngày {cu['ngay']}; muốn đo lại: KIEM_TRA.bat --do-lai-giong)")
+        return
+    try:
+        may = make_engine(cfg)
+    except TtsUnavailable as e:
+        bc.muc(LOI, "Bộ tạo giọng", str(e))
+        return
+    except Exception as e:
+        bc.muc(LOI, "Bộ tạo giọng", f"không khởi động được: {type(e).__name__}: {str(e)[:200]}")
+        return
+    if may is None:
+        bc.muc(TT, "Bộ tạo giọng", "đang tắt (tts.engine: none)")
+        return
+    bc.in_(f"    Đang tạo {len(CAU_MAU)} câu mẫu bằng giọng của fen (lần đầu có thể mất vài phút)...")
+    t0 = time.time()
+    try:
+        kq = hieu_chuan(cfg, may, Path(cfg["work_dir"]) / "_kiem_tra" / "hieu_chuan_giong",
+                        bao=lambda i, n: print(f"      câu {i}/{n}", flush=True))
+    except Exception as e:
+        bc.muc(LOI, "Hiệu chuẩn giọng", f"{type(e).__name__}: {str(e)[:300]}")
+        return
+    bc.muc(DAT, "Hiệu chuẩn giọng", f"{kq['tieng_moi_giay']} tiếng/giây, tạo mỗi câu ~{kq['giay_tao_moi_cau']} giây "
+                                    f"(mất {time.time() - t0:.0f} giây) → lưu vào {file_ket_qua(cfg).name}")
+    bc.in_(f"    Ước tính lượt 2: phim 200 câu tạo giọng mất khoảng {kq['giay_tao_moi_cau'] * 200 / 60:.0f} phút.")
+
+
 def main(argv: list[str] | None = None) -> int:
     for s in (sys.stdout, sys.stderr):
         try:
@@ -216,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("video", nargs="?", help="video của fen để chạy thử lượt 1 (không bắt buộc)")
     ap.add_argument("--config", default=str(GOC / "config.yaml"))
     ap.add_argument("--ra", default=str(GOC / "kiem_tra_ket_qua.txt"), help="nơi lưu kết quả")
+    ap.add_argument("--do-lai-giong", action="store_true", help="hiệu chuẩn giọng lại từ đầu")
     a = ap.parse_args(argv)
     bc = BaoCao()
     try:
@@ -228,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         kiem_video_mau(bc, cfg)
         if a.video:
             kiem_video_cua_fen(bc, cfg, Path(a.video.strip('"')))
+        kiem_giong(bc, cfg, a.do_lai_giong)
     except Exception as e:
         bc.muc(LOI, "Kiểm tra bị dừng", f"{type(e).__name__}: {e}")
         bc.in_(traceback.format_exc())

@@ -45,6 +45,10 @@ DEFAULTS = {
     },
     "tts": {"engine": "vieneu", "voice_wav": "Giong mau/giong.wav", "max_speedup": 1.25,
             "target_rms_db": -21.0, "vieneu_precision": "fp32"},
+    # Xếp lịch giọng (mục 9.3): khoảng cách tối thiểu trước câu sau, mượn trước tối đa, tăng tốc tối đa (Q1 = 1,35),
+    # giảm dần âm lượng khi phải cắt đuôi, câu tăng tốc từ mức này trở lên thì ghi vào báo cáo
+    "xep_giong": {"khoang_cach": 0.15, "muon_truoc": 0.2, "tang_toc_toi_da": 1.35, "giam_dan": 0.15,
+                  "canh_bao_tang_toc": 1.2},
     "dub": {"bed": "duck", "duck_db": -17.0, "voice_gain_db": 0.0, "pad": 0.15, "min_gap": 0.12,
             "separator_model": "UVR-MDX-NET-Inst_HQ_3.onnx"},
 }
