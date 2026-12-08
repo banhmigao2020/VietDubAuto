@@ -26,6 +26,7 @@ MO_TA = {
     "S18": "Bản dịch dạng chữ, 2 phần ở 2 file, lẫn lời chào / ghi chú đánh số của AI, dạng bảng",
     "S19": "Bản dịch thiếu câu: báo ID còn thiếu, thả phần còn lại thì chạy tiếp",
     "S20": "File khớp 2 video: không đoán bừa, báo rõ; đổi tên có tên phim thì nhận đúng",
+    "S22": "ffmpeg in rất nhiều dòng (debug): không treo (lỗi ghép video treo 77% trên Windows)",
     "T21a": "Thử nguồn dịch: 4 nguồn ra file Excel (429, gợi ý tên phim, mức suy luận, mẫu Hunyuan, không lộ key)",
     "T21b": "Thử nguồn dịch: không có key, Ollama chưa mở -> báo rõ từng nguồn, tự tạo bi_mat.yaml mẫu",
     "T21c": "Thử nguồn dịch: key sai (cả kiểu báo lỗi 400 của Google) -> báo rõ, không in key",

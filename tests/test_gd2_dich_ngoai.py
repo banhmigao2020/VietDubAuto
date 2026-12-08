@@ -149,3 +149,21 @@ def test_S20_khong_doan_bua_khi_khop_2_video(tao_mt):
     mt.cho_tt("Phim B.mp4", "xong", 240)
     assert mt.tt("Phim A.mp4") == "cho_ban_dich"
     mt.cho(lambda: not van_de.exists(), 30, "hết vấn đề mà vẫn còn file báo")
+
+
+def test_S22_ffmpeg_in_nhieu_dong_loi_khong_treo(tmp_path):
+    """Lỗi 2.4 trên Windows của GitHub: ghép video treo ở 77% vì ffmpeg in nhiều dòng ra stderr mà không ai đọc.
+    Ở đây cho ffmpeg in ~300 KB ra stderr (bộ lọc showinfo in mỗi khung một dòng — vượt cả ống 64 KB của Linux):
+    phải chạy xong. Bản trước khi sửa bị treo ở test này."""
+    import sys
+    import threading
+    sys.path.insert(0, str(GOC_REPO))
+    from vietdub.ffmpeg_tools import run_ffmpeg
+    kq = {}
+    t = threading.Thread(target=lambda: kq.update(r=run_ffmpeg(
+        "ffmpeg", ["-f", "lavfi", "-i", "testsrc=duration=40:size=160x120:rate=25", "-vf", "showinfo",
+                   "-f", "null", "-"], tmp_path, 40.0)), daemon=True)
+    t.start()
+    t.join(60)
+    assert not t.is_alive(), "ffmpeg bị treo"
+    assert kq["r"][0] == 0
