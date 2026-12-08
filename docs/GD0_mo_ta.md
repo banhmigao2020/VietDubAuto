@@ -187,6 +187,9 @@ Sheet `HUONG_DAN`: các bước 3–4 ở trên + **câu lệnh mẫu** (mục 8
 Sheet `THONG_TIN`: mã phim, tên video, số câu, ngày xuất.
 
 ### 8.3 Nhận ra bản dịch là của video nào
+*(Sửa 08/12 tối, sau khi fen chạy thử)* Mã phim trong file **không thuộc video nào VietDub đang có** (vd `VD9000` của file
+xuất từ `KIEM_TRA`) → bỏ qua mã, xét tiếp tên file rồi nội dung. Mã của một video **đang có nhưng chưa tới lượt chờ
+bản dịch** → chờ, không gán sang video khác.
 Theo thứ tự: (1) **mã phim** `[VD0007]` có trong tên file hoặc trong nội dung; (2) tên file trùng tên phim;
 (3) so nội dung: bộ ID và lời Trung (nếu có) khớp với đúng một video đang "Chờ bản dịch". Không nhận ra được, hoặc
 khớp nhiều video → báo trên giao diện + nhật ký, **không đoán bừa**.

@@ -182,20 +182,28 @@ class UngVien:
     cau: dict[int, str]                                               # ID -> tiếng Trung
 
 
-def nhan_ra(doc: DocKetQua, ung_vien: list[UngVien]) -> tuple[UngVien | None, str]:
-    """(video, cách nhận ra) hoặc (None, lý do không nhận ra)."""
+def nhan_ra(doc: DocKetQua, ung_vien: list[UngVien], ma_da_biet: set[str] | None = None
+            ) -> tuple[UngVien | None, str]:
+    """(video, cách nhận ra) hoặc (None, lý do không nhận ra).
+    ma_da_biet: mã phim của MỌI video VietDub đang biết (mọi trạng thái)."""
+    ghi_chu_ma = ""
     if doc.ma:
         khop = [u for u in ung_vien if u.ma in doc.ma]
         if len(khop) == 1:
             return khop[0], f"mã phim [{khop[0].ma}]"
         if len(khop) > 1:
             return None, f"file ghi nhiều mã phim ({', '.join(sorted(doc.ma))}) — mỗi file chỉ nên là của một phim"
-        return None, (f"mã phim {', '.join(sorted(doc.ma))} không khớp video nào đang 'Chờ bản dịch' (video còn "
-                      "đang xử lý lượt 1 thì cứ để file đó, VietDub sẽ tự nhận khi tới lượt)")
+        biet = sorted(doc.ma & (ma_da_biet or set()))
+        if biet:
+            # mã của một video VietDub ĐANG có nhưng chưa tới lượt chờ bản dịch: chờ, không gán sang video khác
+            return None, (f"mã phim {', '.join(biet)} là của video chưa tới lượt 'Chờ bản dịch' (còn đang xử lý lượt "
+                          "1?) — cứ để file đó, VietDub sẽ tự nhận khi tới lượt")
+        # mã lạ (vd VD9000 của file xuất từ KIEM_TRA, hoặc từ máy khác): xét tiếp theo tên file / nội dung
+        ghi_chu_ma = f"; mã trong file ({', '.join(sorted(doc.ma))}) không phải của video nào — bỏ qua mã"
     ten = _ten_chuan(doc.ten)
     khop = [u for u in ung_vien if _ten_chuan(u.ten_video) and _ten_chuan(u.ten_video) in ten]
     if len(khop) == 1:
-        return khop[0], "tên file"
+        return khop[0], "tên file" + ghi_chu_ma
     ids = {i for i, vi, _ in doc.dong}
     if not ids:
         return None, "file không có dòng nào"
@@ -210,7 +218,7 @@ def nhan_ra(doc: DocKetQua, ung_vien: list[UngVien]) -> tuple[UngVien | None, st
     co_zh = [x for x in diem if x[1] is not None]
     if len(co_zh) == 1 or (len(diem) == 1):
         u = (co_zh or diem)[0][0]
-        return u, "so nội dung" + (" (lời Trung khớp)" if co_zh else " (bộ ID khớp)")
+        return u, "so nội dung" + (" (lời Trung khớp)" if co_zh else " (bộ ID khớp)") + ghi_chu_ma
     if len(diem) > 1:
         return None, (f"khớp {len(diem)} video ({', '.join(u.ten_video for u, _ in diem[:4])}) — không đoán bừa. "
                       "Thêm mã phim [VDxxxx] vào tên file (hoặc dòng đầu file .txt) rồi lưu lại")

@@ -167,3 +167,33 @@ def test_S22_ffmpeg_in_nhieu_dong_loi_khong_treo(tmp_path):
     t.join(60)
     assert not t.is_alive(), "ffmpeg bị treo"
     assert kq["r"][0] == 0
+
+
+# ============================== S23: file dịch từ bản KIEM_TRA (mã lạ VD9000) ==============================
+def test_S23_ma_la_thi_nhan_theo_ten_file(tao_mt):
+    """Máy fen 08/12: dịch file Excel do KIEM_TRA xuất (mã VD9000), đặt tên '1.xlsx' cho video '1.mp4' (mã VD0001)
+    -> bản 2.4 không nhận vì mã không khớp. Nay: mã không thuộc video nào thì xét tên file."""
+    mt, ten, v = _mo(tao_mt, "1.mp4")
+
+    def doi_ma(ws):
+        wb = ws.parent
+        for sh in wb.worksheets:
+            for r in sh.iter_rows():
+                for c in r:
+                    if isinstance(c.value, str) and v["ma_phim"] in c.value:
+                        c.value = c.value.replace(v["ma_phim"], "VD9000")
+    _excel_dich(mt, v, "1.xlsx", sua=doi_ma)
+    mt.cho_tt(ten, "xong", 240)
+
+
+def test_S24_ma_cua_video_chua_toi_luot_thi_cho():
+    """Mã phim của một video VietDub đang có (chưa tới lượt chờ bản dịch): KHÔNG gán sang video khác."""
+    import sys
+    sys.path.insert(0, str(GOC_REPO))
+    from vietdub.core.ban_dich import DocKetQua, UngVien, nhan_ra
+    doc = DocKetQua("ban dich.txt", dong=[(1, "Câu một.", ""), (2, "Câu hai.", "")], ma={"VD0002"})
+    a = UngVien(1, "VD0001", "Phim A.mp4", {1: "一", 2: "二", 3: "三"})
+    u, ly_do = nhan_ra(doc, [a], {"VD0001", "VD0002"})
+    assert u is None and "chưa tới lượt" in ly_do
+    u, ly_do = nhan_ra(doc, [a], {"VD0001"})                     # mã lạ: xét nội dung -> khớp Phim A
+    assert u is a and "bỏ qua mã" in ly_do

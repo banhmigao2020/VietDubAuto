@@ -19,8 +19,8 @@ DEFAULT_SUB = {
     "zh_center_x": 0.50,             # tâm dòng chữ Trung gốc (tỉ lệ khung hình)
     "zh_center_y": 0.88,
     "zh_char_ratio": 0.048,          # cỡ 1 chữ Trung = tỉ lệ x chiều cao video
-    "pad_x": 0.6,                    # đệm ngang quanh chữ, tính theo cỡ chữ Việt
-    "pad_y": 0.3,                    # đệm dọc
+    "pad_x": 0.25,                   # đệm ngang quanh chữ, tính theo cỡ chữ Việt (08/12: 0,6 -> 0,25, fen thấy hộp rộng)
+    "pad_y": 0.2,                    # đệm dọc (0,3 -> 0,2)
     "cover_opacity": 1.0,
     "cover_color": "000000",
     "text_color": "FFFFFF",
