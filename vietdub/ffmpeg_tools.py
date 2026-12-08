@@ -14,7 +14,8 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 def probe(ffprobe: str, path: Path) -> dict:
     out = subprocess.run(
         [ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-        capture_output=True, text=True, encoding="utf-8", creationflags=_NO_WINDOW)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+        creationflags=_NO_WINDOW)
     if out.returncode != 0:
         raise RuntimeError(f"ffprobe lỗi: {out.stderr.strip()[:300]}")
     info = json.loads(out.stdout)

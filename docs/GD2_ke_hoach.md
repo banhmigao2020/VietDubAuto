@@ -1,11 +1,11 @@
-# GĐ2 — Kế hoạch (ĐÃ DUYỆT 08/12/2026 · SỬA 08/12 chiều — CHỜ FEN DUYỆT)
+# GĐ2 — Kế hoạch (ĐÃ DUYỆT 08/12/2026 · bản sửa 08/12 chiều ĐÃ DUYỆT)
 
 > **Sửa 08/12 chiều — đổi hướng sang dịch ngoài (ChatGPT / Claude) làm quy trình chính.** Thứ tự mới:
 >
 > | Phần | Nội dung | Trạng thái |
 > |---|---|---|
 > | 2.1 | Công cụ thử nguồn dịch (`THU_MODEL.bat`, 4 nguồn) | Đã xong (PR #2, #3); dừng ở đây, giữ để sau. Nhánh `gd2-1c-chuyen-huong` giữ nguyên |
-> | **2.2** | Gắn đường ống thật + `KIEM_TRA.bat` (lượt 1 dừng sau khi xuất file cần dịch) | **Làm tiếp theo** |
+> | **2.2** | Lượt 1 thật + `KIEM_TRA.bat`, chia 3 PR (xem mục 3, phần 2.2): **2.2a** lượt 1 thật + đo thời gian + xuất file cần dịch · **2.2b** cách quét VideoSubFinder + so sánh · **2.2c** lấy phụ đề từ link | **2.2a đang làm** |
 > | **2.3** | Sửa đo thời gian / số tiếng + xếp lịch giọng (người dịch ngoài cần số tiếng tối đa đúng) | Sau 2.2 |
 > | **2.4** | **Dịch ngoài**: xuất `1. Can dich` (Excel + .txt chia phần + câu lệnh mẫu), trạng thái "Chờ bản dịch", nhận `2. Da dich` (Excel / .txt, tên bất kỳ, nhiều phần), nhận ra video theo mã phim, ghép theo ID, kiểm tra — test S12, S17–S21 | Sau 2.3 — **phần chính** |
 > | 2.6 | Nghe lại giọng (mặc định tắt) | Sau 2.4 |
@@ -49,7 +49,30 @@ GĐ2 lớn, nên **mỗi phần là một PR riêng**, có test riêng, fen gộ
 - **API key đọc từ `config.yaml` trên máy fen — không đi qua chat, tui không bao giờ thấy key.**
 - Fen đọc, chọn model → ghi vào bản mô tả mục 11.1.
 
-### 2.2 — Gắn đường ống thật
+### 2.2 — Lượt 1 thật (sửa 08/12 chiều — fen duyệt thêm 3 mục: đo thời gian, VideoSubFinder, phụ đề từ link)
+
+Chia 3 PR:
+
+| PR | Nội dung | Test |
+|---|---|---|
+| **2.2a** | Lượt 1 thật trong tiến trình xử lý: kiểm tra video → quét chữ (lưu mỗi 60 giây phim) → nghe tiếng → gộp câu → **xuất file cần dịch** (Excel 3 sheet + .txt chia phần, mục 8.2 bản mô tả) → trạng thái **"Chờ bản dịch"** (mã thoát 5, không chiếm lượt). **Đo thời gian từng bước** (`thoi_gian.json` từng video + `_work\thoi_gian_cac_buoc.csv` chung). Phân loại lỗi tiếng Việt. `KIEM_TRA.bat` (+ kéo thả video của fen vào để chạy lượt 1 và đo tốc độ). Video mẫu 10 giây `mau/video_mau_10s.mp4` | L01, L03–L10 |
+| **2.2b** | Cách quét **VideoSubFinder + RapidVideOCR** làm tùy chọn trong config; công cụ `SO_SANH_QUET.bat` chạy các cách quét trên cùng một tập, so tốc độ và các câu khác nhau → fen chọn mặc định | sau |
+| **2.2c** | **Phụ đề Trung lấy từ link** (mọi trang yt-dlp hỗ trợ): ưu tiên phụ đề người đăng → phụ đề AI → không có thì quét chữ; kiểm tra lệch giờ bằng cách quét 5 câu ngẫu nhiên. File `.srt` thả cạnh video cũng được | sau |
+
+**Phát hiện khi làm 2.2a (đã sửa, đo trên video mẫu):**
+- Bộ đọc chữ RapidOCR mặc định **phóng dải phụ đề lên ~3,4 lần** trước khi tìm chữ (1152×216 → ~3900×736):
+  ~1 giây/khung. Giới hạn cạnh dài 960 điểm ảnh → **nhanh hơn ~8 lần** (video 2 phút: 53 → 7 giây) và còn đọc
+  đúng hơn (hết chữ lạ). Tùy chọn `ocr.gioi_han_tim_chu` (0 = như bản cũ). Cần xác nhận trên phim thật của fen
+  (phụ đề 1080p) bằng `KIEM_TRA.bat` / `SO_SANH_QUET.bat` ở 2.2b.
+- Bản cũ **xếp sai thứ tự** các mảnh chữ cùng một dòng (xếp theo mép trên) → '臣有要事报。陛下，'. Đã xếp lại theo
+  dòng, trái sang phải.
+- Chữ sát mép vùng cắt hay bị bỏ sót đầu câu → thêm viền 3% quanh vùng cắt (`ocr.dem_vien`).
+- Nghe tiếng: lưu tiến độ **cả bước** (không chia đoạn như mục 6 bản mô tả ghi), vì chia đoạn âm thanh sẽ cắt ngang
+  câu nói; bước này nhanh (~4 phút cho 1 giờ phim trên CPU theo số đo của FunASR) nên làm lại cả bước không đáng kể.
+- Lượt 2 (lồng tiếng, phụ đề, ghép video) **gắn ở phần 2.4**, cùng lúc với nhận bản dịch — gắn ở 2.2 rồi 2.3 viết
+  lại cách xếp lịch giọng thì phí công.
+
+**Kế hoạch ban đầu của 2.2 (giữ để đối chiếu):**
 - `worker.py` chế độ "that": gọi lại các bước của bản cũ (kiểm tra video → quét chữ → nghe tiếng → dịch →
   tạo giọng → trộn âm → phụ đề → ghép → kiểm tra chất lượng), mỗi bước có mốc "đã xong" như đường ống giả.
 - **Quét chữ (OCR) lưu theo từng đoạn 60 giây phim** (sửa `ocr.py`: chia đoạn + ghi kết quả từng đoạn).

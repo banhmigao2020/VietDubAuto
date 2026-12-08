@@ -25,7 +25,7 @@ from flask import Flask, jsonify, request
 from .config import load_config
 from .core import PHIEN_BAN
 from .core.csdl import NHAN_TRANG_THAI, Kho
-from .core.dieuphoi import BoDieuPhoi, LoiThaoTac, cau_hinh_dieu_phoi, nut_duoc_bam
+from .core.dieuphoi import BoDieuPhoi, LoiThaoTac, cau_hinh_dieu_phoi, ma_phim, nut_duoc_bam
 from .core.mot_ban import MotBan
 
 log = logging.getLogger("vietdub.app")
@@ -46,7 +46,8 @@ def _mo_ta(v: dict, thu_tu: int | None, so_lan_toi_da: int) -> dict:
         nhan = f"{nhan} (lần {v['so_lan_thu']}/{so_lan_toi_da}, lúc " \
                f"{datetime.fromtimestamp(v['thu_lai_luc']).strftime('%H:%M:%S')})"
     return {
-        "id": v["id"], "ten_file": v["ten_file"], "trang_thai": tt, "nhan": nhan, "thu_tu": thu_tu,
+        "id": v["id"], "ma_phim": ma_phim(v["id"]), "ten_file": v["ten_file"], "trang_thai": tt, "nhan": nhan,
+        "thu_tu": thu_tu,
         "buoc": v["buoc"], "phan_tram": v["phan_tram"], "loi": v["loi"], "ghi_chu": v["ghi_chu"],
         "so_lan_thu": v["so_lan_thu"], "thu_lai_luc": v["thu_lai_luc"], "pid": v["pid"],
         "thu_muc_tam": v["thu_muc_tam"], "bat_dau_luc": v["bat_dau_luc"], "xong_luc": v["xong_luc"],

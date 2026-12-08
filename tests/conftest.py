@@ -194,6 +194,13 @@ class MoiTruong:
         chung = self.tam / "nhat_ky_chung.txt"
         if chung.exists():
             out.append("===== nhat_ky_chung.txt =====\n" + chung.read_text(encoding="utf-8", errors="replace"))
+        if self.tam.exists():                      # nhật ký của từng tiến trình xử lý video
+            for d in sorted(p for p in self.tam.iterdir() if p.is_dir()):
+                for ten in ("nhat_ky.txt", "chay.log", "tien_do.json"):
+                    f = d / ten
+                    if f.exists():
+                        out.append(f"===== {d.name}/{ten} =====\n"
+                                   + f.read_text(encoding="utf-8", errors="replace")[-4000:])
         return "\n".join(out)
 
 

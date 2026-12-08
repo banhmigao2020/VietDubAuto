@@ -1,0 +1,294 @@
+"""Lượt 1 THẬT của một video (mục 8.1 bản mô tả): kiểm tra video → quét chữ → nghe tiếng → gộp câu →
+xuất file cần dịch. Xong lượt 1 thì video chờ bản dịch (dịch ngoài bằng ChatGPT / Claude).
+
+Dùng chung cho tiến trình xử lý (worker) và cho KIEM_TRA.bat.
+- Mỗi bước xong thì ghi mốc `xong_<bước>` trong thư mục tạm → chạy lại (Tạm dừng / tắt ngang) không làm lại.
+- Quét chữ lưu tiến độ theo từng đoạn phim (mặc định 60 giây).
+- Đo thời gian từng bước: ghi vào `thoi_gian.json` của video và `_work/thoi_gian_cac_buoc.csv` (mở bằng Excel).
+- Lỗi: LoiCanXem (không tự khỏi) / LoiTamThoi (sẽ tự thử lại). Thông báo: chuyện gì · ở bước nào · fen làm gì.
+"""
+from __future__ import annotations
+
+import csv
+import gc
+import json
+import math
+import shutil
+import subprocess
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Callable
+
+from .fileops import ghi_nguyen_tu, la_loi_khoa
+
+_KHONG_CUA_SO = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+BUOC_LUOT_1 = [("kiem_tra", "Kiểm tra video"), ("quet_chu", "Quét chữ Trung"), ("nghe_tieng", "Nghe tiếng"),
+               ("gop_cau", "Gộp câu"), ("xuat_can_dich", "Xuất file cần dịch")]
+TEN_BUOC = dict(BUOC_LUOT_1)
+
+
+class LoiTamThoi(Exception):
+    pass
+
+
+class LoiCanXem(Exception):
+    pass
+
+
+def _bao(buoc: str, chuyen: str, cach: str) -> str:
+    return f"[{TEN_BUOC.get(buoc, buoc)}] {chuyen} → {cach}"
+
+
+def can_xem(buoc: str, chuyen: str, cach: str) -> LoiCanXem:
+    return LoiCanXem(_bao(buoc, chuyen, cach))
+
+
+def tam_thoi(buoc: str, chuyen: str, cach: str = "VietDub sẽ tự thử lại, fen không cần làm gì.") -> LoiTamThoi:
+    return LoiTamThoi(_bao(buoc, chuyen, cach))
+
+
+def doi_giay(g: float) -> str:
+    g = int(round(g))
+    return f"{g // 60} phút {g % 60} giây" if g >= 60 else f"{g} giây"
+
+
+class Luot1:
+    def __init__(self, video: Path, thu_muc: Path, cfg: dict, ma_phim: str, thu_muc_xuat: Path,
+                 bao_tien_do: Callable[[str, int], None] | None = None,
+                 ghi_log: Callable[[str], None] | None = None, in_ra: Callable[[str], None] = print):
+        self.video, self.thu_muc, self.cfg, self.ma = video, thu_muc, cfg, ma_phim
+        self.thu_muc_xuat = thu_muc_xuat
+        self._bao_tien_do = bao_tien_do or (lambda b, p: None)
+        self._ghi_log = ghi_log or (lambda d: None)
+        self.in_ra = in_ra
+        self.ffmpeg = str(cfg["ffmpeg"]["ffmpeg"])
+        self.ffprobe = str(cfg["ffmpeg"]["ffprobe"])
+        self.f_thoi_gian = thu_muc / "thoi_gian.json"
+        self.thoi_gian: dict = self._doc(self.f_thoi_gian, {})
+
+    # ---------------- tiện ích ----------------
+    @staticmethod
+    def _doc(p: Path, mac_dinh):
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return mac_dinh
+
+    def _ghi(self, ten: str, data) -> None:
+        ghi_nguyen_tu(self.thu_muc / ten, json.dumps(data, ensure_ascii=False, indent=1))
+
+    def _xong(self, buoc: str) -> bool:
+        return (self.thu_muc / f"xong_{buoc}").exists()
+
+    def _tien_do(self, buoc: str, pct: int) -> None:
+        self._bao_tien_do(TEN_BUOC[buoc], int(pct))
+
+    def _ghi_thoi_gian(self, buoc: str, giay: float, ghi_chu: str = "") -> None:
+        info = self._doc(self.thu_muc / "kiem_tra.json", {})
+        dai = float(info.get("duration") or 0)
+        self.thoi_gian[buoc] = {"giay": round(giay, 1), "ghi_chu": ghi_chu}
+        ghi_nguyen_tu(self.f_thoi_gian, json.dumps(self.thoi_gian, ensure_ascii=False, indent=1))
+        # Bảng chung mọi video: so được tốc độ từng bước trên máy fen. File đang mở trong Excel thì bỏ qua lần này.
+        p = self.cfg["work_dir"] / "thoi_gian_cac_buoc.csv"
+        try:
+            moi = not p.exists()
+            with open(p, "a", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                if moi:
+                    w.writerow(["NGAY", "VIDEO", "THOI_LUONG_PHIM_GIAY", "BUOC", "GIAY", "GIAY_CHO_MOI_PHUT_PHIM",
+                                "GHI_CHU"])
+                w.writerow([time.strftime("%Y-%m-%d %H:%M"), self.video.name, round(dai, 1), TEN_BUOC[buoc],
+                            round(giay, 1), round(giay / (dai / 60), 1) if dai > 0 else "", ghi_chu])
+        except OSError:
+            pass
+
+    def _chay_buoc(self, buoc: str, viec: Callable[[], str]) -> None:
+        if self._xong(buoc):
+            return
+        self._tien_do(buoc, 0)
+        self._ghi_log(f"BAT_DAU {buoc}")
+        t0 = time.time()
+        ghi_chu = viec() or ""
+        giay = time.time() - t0
+        self._ghi_thoi_gian(buoc, giay, ghi_chu)
+        ghi_nguyen_tu(self.thu_muc / f"xong_{buoc}", "1")
+        self._ghi_log(f"XONG {buoc}")
+        self._tien_do(buoc, 100)
+        self.in_ra(f"[{time.strftime('%H:%M:%S')}] Xong {TEN_BUOC[buoc]} ({doi_giay(giay)})"
+                   + (f" — {ghi_chu}" if ghi_chu else ""))
+
+    # ---------------- chạy cả lượt ----------------
+    def chay(self) -> dict:
+        self.thu_muc.mkdir(parents=True, exist_ok=True)
+        self._chay_buoc("kiem_tra", self.kiem_tra)
+        self._chay_buoc("quet_chu", self.quet_chu)
+        self._chay_buoc("nghe_tieng", self.nghe_tieng)
+        self._chay_buoc("gop_cau", self.gop_cau)
+        self._chay_buoc("xuat_can_dich", self.xuat_can_dich)
+        kq = self._doc(self.thu_muc / "xuat_can_dich.json", {})
+        return {**kq, "thoi_gian": self.thoi_gian}
+
+    # ---------------- 1. kiểm tra video ----------------
+    def _tim(self, chuong_trinh: str) -> str | None:
+        p = Path(chuong_trinh)
+        if p.is_file():
+            return str(p)
+        return shutil.which(chuong_trinh)
+
+    def kiem_tra(self) -> str:
+        if not self._tim(self.ffmpeg) or not self._tim(self.ffprobe):
+            raise can_xem("kiem_tra", f"Không tìm thấy ffmpeg / ffprobe ('{self.ffmpeg}', '{self.ffprobe}').",
+                          "Cài FFmpeg (chạy CAI_DAT.bat) hoặc sửa đường dẫn mục ffmpeg trong config.yaml, rồi bấm "
+                          "'Làm lại từ đầu'.")
+        if not self.video.exists():
+            raise can_xem("kiem_tra", "Không còn thấy file video.", "Thả lại video vào Video gốc.")
+        from ..ffmpeg_tools import probe
+        try:
+            info = probe(self.ffprobe, self.video)
+        except Exception as e:
+            if isinstance(e, OSError) and la_loi_khoa(e):
+                raise tam_thoi("kiem_tra", f"File video đang bị chương trình khác giữ ({e}).")
+            raise can_xem("kiem_tra", f"Video hỏng hoặc không đọc được ({str(e)[:200]}).",
+                          "Mở thử video bằng trình xem phim; tải lại / chép lại video rồi thả vào Video gốc.")
+        if info["duration"] < 1 or info["width"] < 16 or info["height"] < 16:
+            raise can_xem("kiem_tra", f"Video quá ngắn hoặc không có hình (dài {info['duration']:.1f} giây).",
+                          "Kiểm tra lại file video.")
+        self._ghi("kiem_tra.json", info)
+        return (f"{info['width']}x{info['height']}, dài {doi_giay(info['duration'])}"
+                + ("" if info["has_audio"] else ", KHÔNG có tiếng"))
+
+    def _info(self) -> dict:
+        return self._doc(self.thu_muc / "kiem_tra.json", {})
+
+    # ---------------- 2. quét chữ (lưu theo đoạn) ----------------
+    def quet_chu(self) -> str:
+        from .. import ocr as m_ocr
+        info = self._info()
+        if not self.cfg["ocr"].get("enabled", True):
+            self._ghi("quet_chu.json", [])
+            return "đang tắt quét chữ (ocr.enabled: false)"
+        try:
+            engine = m_ocr.OcrEngine(int(self.cfg["ocr"].get("gioi_han_tim_chu", 0)))
+        except ImportError:
+            raise can_xem("quet_chu", "Chưa cài bộ đọc chữ RapidOCR.", "Chạy CAI_DAT.bat rồi bấm 'Làm lại từ đầu'.")
+        thu_muc_doan = self.thu_muc / "quet_chu"
+        thu_muc_doan.mkdir(exist_ok=True)
+        dai = float(info["duration"])
+        moi = float(self.cfg["luot_1"]["doan_quet_giay"])
+        so_doan = max(1, math.ceil((dai - 1.0) / moi))     # phần lẻ dưới 1 giây gộp vào đoạn cuối
+        cac_doan, tk = [], self._doc(thu_muc_doan / "thong_ke.json", {})
+        for d in range(so_doan):
+            f = thu_muc_doan / f"doan_{d:04d}.json"
+            if f.exists():
+                cac_doan.append([m_ocr.OcrSeg(**{**x, "bbox": tuple(x["bbox"])}) for x in self._doc(f, [])])
+                continue
+            bd = d * moi
+            dd = moi if d < so_doan - 1 else None             # đoạn cuối: quét tới hết phim
+            kt = dai if dd is None else bd + moi
+
+            def _pct(p: int, bd=bd, kt=kt) -> None:
+                self._tien_do("quet_chu", min(99, int((bd + p / 100 * (kt - bd)) / dai * 100)))
+
+            try:
+                segs = m_ocr.scan_hardsubs(self.video, info, self.cfg, _pct, bat_dau=bd, do_dai=dd, engine=engine,
+                                           giu_cuoi=True, thong_ke=tk)
+            except MemoryError:
+                raise tam_thoi("quet_chu", "Máy hết bộ nhớ (RAM) khi quét chữ.",
+                               "Đóng bớt chương trình đang mở; VietDub sẽ tự thử lại và làm tiếp từ đoạn đang dở.")
+            ghi_nguyen_tu(f, json.dumps([asdict(s) for s in segs], ensure_ascii=False))
+            ghi_nguyen_tu(thu_muc_doan / "thong_ke.json", json.dumps(tk))
+            self._ghi_log(f"XONG quet_chu_doan_{d:04d}")
+            self._tien_do("quet_chu", min(99, int(kt / dai * 100)))
+            cac_doan.append(segs)
+        segs = m_ocr.noi_doan(cac_doan, self.cfg)
+        self._ghi("quet_chu.json", [asdict(s) for s in segs])
+        engine_gh = engine.gioi_han or "mặc định"
+        del engine
+        gc.collect()
+        return (f"{len(segs)} câu chữ; đọc {tk.get('so_lan_ocr', 0)} / {tk.get('so_khung', 0)} khung "
+                f"({so_doan} đoạn, giới hạn tìm chữ {engine_gh})")
+
+    # ---------------- 3. nghe tiếng ----------------
+    def _tach_am(self) -> Path:
+        wav = self.thu_muc / "am_thanh_16k.wav"
+        if wav.exists() and wav.stat().st_size > 1000:
+            return wav
+        tam = self.thu_muc / "am_thanh_16k.dang_ghi.wav"
+        r = subprocess.run([self.ffmpeg, "-y", "-v", "error", "-nostdin", "-i", str(self.video), "-vn", "-ac", "1",
+                            "-ar", "16000", str(tam)], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", stdin=subprocess.DEVNULL, creationflags=_KHONG_CUA_SO)
+        if r.returncode != 0:
+            raise can_xem("nghe_tieng", f"Không tách được âm thanh khỏi video ({r.stderr.strip()[-200:]}).",
+                          "Kiểm tra video có tiếng không; tải lại video rồi thả lại.")
+        tam.replace(wav)
+        return wav
+
+    def nghe_tieng(self) -> str:
+        from .. import asr as m_asr
+        a = self.cfg["asr"]
+        info = self._info()
+        dong_co = str(a.get("engine", "funasr")).lower()
+        if not a.get("enabled", True) or dong_co == "tat":
+            self._ghi("nghe_tieng.json", [])
+            return "đang tắt nghe tiếng (asr)"
+        if not info.get("has_audio", True):
+            self._ghi("nghe_tieng.json", [])
+            return "video không có tiếng — bỏ qua"
+        wav = self._tach_am()
+        self._tien_do("nghe_tieng", 10)
+        thu = [dong_co] + [e for e in ("funasr", "whisper") if e != dong_co]
+        thieu, loi = [], []
+        for e in thu:
+            ham = m_asr._funasr if e == "funasr" else m_asr._whisper
+            try:
+                segs = ham(wav, self.cfg)
+            except ImportError as ex:
+                thieu.append(f"{e}: {ex}")
+                continue
+            except MemoryError:
+                raise tam_thoi("nghe_tieng", "Máy hết bộ nhớ (RAM) khi nghe tiếng.",
+                               "Đóng bớt chương trình đang mở; VietDub sẽ tự thử lại.")
+            except Exception as ex:                   # tải mô hình lần đầu bị đứt mạng, lỗi đọc file...
+                loi.append(f"{e}: {str(ex)[:200]}")
+                continue
+            self._ghi("nghe_tieng.json", [asdict(s) for s in segs])
+            return f"{len(segs)} câu nói (bằng {e})"
+        if thieu and not loi:
+            raise can_xem("nghe_tieng", "Chưa cài bộ nhận dạng giọng nói (FunASR / faster-whisper).",
+                          "Chạy CAI_DAT.bat rồi bấm 'Làm lại từ đầu'. Chi tiết: " + " | ".join(thieu))
+        raise tam_thoi("nghe_tieng", "Nhận dạng giọng nói bị lỗi: " + " | ".join(loi + thieu),
+                       "VietDub sẽ tự thử lại. Nếu vẫn lỗi: kiểm tra mạng (lần đầu phải tải mô hình) rồi bấm "
+                       "'Làm lại từ đầu'.")
+
+    # ---------------- 4. gộp câu ----------------
+    def gop_cau(self) -> str:
+        from ..asr import AsrSeg
+        from ..merge import merge_sources
+        from ..ocr import OcrSeg
+        ocr = [OcrSeg(**{**x, "bbox": tuple(x["bbox"])}) for x in self._doc(self.thu_muc / "quet_chu.json", [])]
+        asr = [AsrSeg(**x) for x in self._doc(self.thu_muc / "nghe_tieng.json", [])]
+        lines = merge_sources(ocr, asr, self.cfg)
+        if not lines:
+            raise can_xem("gop_cau", "Không lấy được câu thoại nào (không thấy chữ trên hình, không nghe ra tiếng).",
+                          "Kiểm tra vùng quét chữ (ocr.region_y trong config.yaml) có đúng chỗ phụ đề không, "
+                          "rồi bấm 'Làm lại từ đầu'.")
+        self._ghi("cau.json", [asdict(l) for l in lines])
+        return f"{len(lines)} câu ({sum(1 for l in lines if l.src == 'ocr')} từ chữ trên hình, " \
+               f"{sum(1 for l in lines if l.src == 'asr')} chỉ nghe được)"
+
+    # ---------------- 5. xuất file cần dịch ----------------
+    def xuat_can_dich(self) -> str:
+        from .xuat_can_dich import xuat
+        cau = self._doc(self.thu_muc / "cau.json", [])
+        try:
+            kq = xuat(cau, self.video.name, self.ma, self.thu_muc_xuat, self.cfg, float(self._info()["duration"]))
+        except OSError as e:
+            if la_loi_khoa(e):
+                raise tam_thoi("xuat_can_dich", f"File cần dịch cũ đang mở ở chương trình khác (Excel?) ({e}).",
+                               "Đóng file đó trong Excel; VietDub sẽ tự thử lại sau 1 phút.")
+            raise can_xem("xuat_can_dich", f"Không ghi được file vào '{self.thu_muc_xuat}' ({e}).",
+                          "Kiểm tra ổ đĩa còn chỗ trống và thư mục không bị khóa.")
+        self._ghi("xuat_can_dich.json", kq)
+        return f"{kq['so_cau']} câu → {Path(kq['xlsx']).name}"

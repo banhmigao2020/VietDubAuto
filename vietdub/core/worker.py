@@ -3,10 +3,11 @@
 Chỉ làm 3 việc: chạy từng bước, ghi kết quả từng bước vào thư mục tạm của video, báo tiến độ vào
 tien_do.json (kèm "nhịp tim" mỗi giây). Không bao giờ ghi trạng thái vào cơ sở dữ liệu.
 
-Mã thoát: 0 = xong · 2 = lỗi tạm thời (sẽ tự thử lại) · 3 = lỗi cần người xem · 4 = chương trình chính đã tắt.
+Mã thoát: 0 = xong · 2 = lỗi tạm thời (sẽ tự thử lại) · 3 = lỗi cần người xem · 4 = chương trình chính đã tắt ·
+5 = xong lượt 1, chờ bản dịch.
 
-GĐ1: chỉ có ĐƯỜNG ỐNG GIẢ (che_do="gia") để kiểm thử hàng chờ / nút bấm / thử lại.
-Các bước thật (quét chữ, dịch, lồng tiếng...) được gắn vào ở GĐ2.
+che_do="gia": ĐƯỜNG ỐNG GIẢ để kiểm thử hàng chờ / nút bấm / thử lại (GĐ1).
+che_do="that": lượt 1 thật (luot1.py) — quét chữ, nghe tiếng, xuất file cần dịch. Lượt 2 (lồng tiếng) ở phần 2.4.
 """
 from __future__ import annotations
 
@@ -20,20 +21,13 @@ import traceback
 from pathlib import Path
 
 from .fileops import ghi_nguyen_tu
+from .luot1 import LoiCanXem, LoiTamThoi, Luot1
 
-MA_XONG, MA_LOI_TAM, MA_LOI_CAN_XEM, MA_MAT_CHA = 0, 2, 3, 4
+MA_XONG, MA_LOI_TAM, MA_LOI_CAN_XEM, MA_MAT_CHA, MA_CHO_DICH = 0, 2, 3, 4, 5
 
 BUOC = [("kiem_tra", "Kiểm tra video"), ("quet_chu", "Quét chữ Trung"), ("nghe_tieng", "Nghe tiếng"),
         ("ho_so", "Hồ sơ phim"), ("dich", "Dịch"), ("tao_giong", "Tạo giọng"), ("tron_am", "Trộn âm"),
         ("ghep", "Ghép video")]
-
-
-class LoiTamThoi(Exception):
-    pass
-
-
-class LoiCanXem(Exception):
-    pass
 
 
 class TienDo:
@@ -68,12 +62,37 @@ class TienDo:
         self._dung.set()
 
 
+def _stdin_thanh_rong() -> int:
+    """Chuyển ống nối với chương trình chính ra khỏi stdin (trả về số hiệu mới của ống, không cho con cháu
+    thừa hưởng), rồi trỏ stdin vào NUL.
+
+    Vì sao: trên Windows, khi một luồng đang chờ đọc ống stdin mà luồng khác mở chương trình con (ffprobe,
+    ffmpeg...) không chỉ định stdin, chương trình con được trao đúng ống đó -> TREO (đo được trên máy Windows của
+    GitHub, 08/12/2026: tiến trình xử lý đứng im ở bước đầu tiên). Trỏ stdin vào NUL thì mọi chương trình con —
+    kể cả do thư viện ngoài mở — chỉ nhận NUL."""
+    ong = os.dup(0)                                   # số hiệu mới, mặc định không thừa hưởng
+    nul = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nul, 0)
+    os.close(nul)
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0))     # STD_INPUT_HANDLE
+    try:
+        sys.stdin = open(0, "r", closefd=False)
+    except Exception:
+        pass
+    return ong
+
+
 def theo_doi_chuong_trinh_chinh() -> None:
-    """stdin là ống nối với chương trình chính. Ống bị đóng (chương trình chính tắt, kể cả tắt ngang)
-    -> tự thoát ngay, không để lại tiến trình mồ côi tiếp tục ghi file."""
+    """Ống nối với chương trình chính (ban đầu là stdin) bị đóng — chương trình chính tắt, kể cả tắt ngang —
+    thì tự thoát ngay, không để lại tiến trình mồ côi tiếp tục ghi file."""
+    ong = _stdin_thanh_rong()
+
     def _doc():
         try:
-            while sys.stdin.buffer.read(1):
+            while os.read(ong, 1):
                 pass
         except Exception:
             pass
@@ -151,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--video", required=True)
     ap.add_argument("--thu-muc-tam", required=True)
     ap.add_argument("--che-do", default="that", choices=["that", "gia"])
+    ap.add_argument("--ma-phim", default="VD0000")
     a = ap.parse_args(argv)
 
     theo_doi_chuong_trinh_chinh()
@@ -166,11 +186,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.che_do == "gia":
             chay_duong_ong_gia(video, thu_muc, cfg, td)
-        else:
-            raise LoiCanXem("Bản lõi mới (GĐ1) chưa gắn các bước xử lý thật — sẽ có ở GĐ2.")
-        ghi_nguyen_tu(ket_qua, json.dumps({"ok": True}))
-        print(f"[{time.strftime('%H:%M:%S')}] Xong", flush=True)
-        return MA_XONG
+            ghi_nguyen_tu(ket_qua, json.dumps({"ok": True}))
+            print(f"[{time.strftime('%H:%M:%S')}] Xong", flush=True)
+            return MA_XONG
+        kq = Luot1(video, thu_muc, cfg, a.ma_phim, cfg["can_dich_dir"], bao_tien_do=td.dat,
+                   ghi_log=lambda d: _ghi_nhat_ky_chay(thu_muc, d),
+                   in_ra=lambda d: print(d, flush=True)).chay()
+        ghi_nguyen_tu(ket_qua, json.dumps({"ok": True, "cho_dich": True, **kq}, ensure_ascii=False))
+        print(f"[{time.strftime('%H:%M:%S')}] Xong lượt 1 — chờ bản dịch", flush=True)
+        return MA_CHO_DICH
     except LoiCanXem as e:
         ghi_nguyen_tu(ket_qua, json.dumps({"ok": False, "loi": str(e)}, ensure_ascii=False))
         print(f"LỖI CẦN XEM: {e}", flush=True)
@@ -181,7 +205,10 @@ def main(argv: list[str] | None = None) -> int:
         return MA_LOI_TAM
     except Exception as e:
         traceback.print_exc()
-        ghi_nguyen_tu(ket_qua, json.dumps({"ok": False, "loi": f"Lỗi không mong đợi: {e}"}, ensure_ascii=False))
+        buoc = f"[{td.buoc}] " if td.buoc else ""
+        ghi_nguyen_tu(ket_qua, json.dumps({"ok": False, "loi": f"{buoc}Lỗi không mong đợi: {type(e).__name__}: {e} → "
+                                           "VietDub sẽ tự thử lại; vẫn lỗi thì gửi tui file nhat_ky.txt trong "
+                                           "thư mục _work của video này."}, ensure_ascii=False))
         return MA_LOI_TAM
     finally:
         td.dung()

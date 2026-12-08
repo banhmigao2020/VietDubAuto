@@ -3,6 +3,15 @@ from pathlib import Path
 import yaml
 
 DEFAULTS = {
+    "paths": {"input_dir": "Video gốc", "output_dir": "Video thành phẩm", "work_dir": "_work",
+              "script_subdir": "kich_ban", "can_dich_dir": "1. Can dich", "da_dich_dir": "2. Da dich"},
+    "ffmpeg": {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe", "video_encoder": "libx264", "crf": 20,
+               "preset": "veryfast", "audio_bitrate": "192k"},
+    # Lượt 1 (bản làm lại, GĐ2): quét chữ -> nghe tiếng -> xuất file cần dịch cho ChatGPT / Claude
+    "luot_1": {"doan_quet_giay": 60,          # quét chữ lưu tiến độ sau mỗi đoạn phim dài chừng này
+               "toc_do_giong_tam": 5.0,       # số tiếng/giây TẠM, tới phần 2.3 thay bằng số đo giọng thật
+               "he_so_so_tieng": 1.1,
+               "so_cau_moi_phan": 150},       # file .txt chia phần để dán vào khung chat
     "auto": {"export_script_xlsx": True, "require_script": False},
     "watch": {"retry_failed_after_seconds": 60},
     "asr": {"enabled": True, "engine": "funasr", "language": "zh", "device": "cpu", "hub": "hf",
@@ -10,7 +19,9 @@ DEFAULTS = {
     "ocr": {"enabled": True, "fps": 4, "region_x": [0.05, 0.95], "region_y": [0.70, 1.0],
             "center_tol": 0.28, "min_score": 0.6, "bright_threshold": 190, "min_bright_pixels": 60,
             "mask_scale": 2, "reuse_abs": 14, "merge_gap": 0.45, "min_duration": 0.3,
-            "similarity": 0.7, "min_h_ratio": 0.02, "max_h_ratio": 0.14},
+            "similarity": 0.7, "min_h_ratio": 0.02, "max_h_ratio": 0.14,
+            "dem_vien": 0.03,              # viền thêm quanh vùng cắt (tỉ lệ chiều cao khung), 0 = như bản cũ
+            "gioi_han_tim_chu": 960},      # cạnh dài nhất của ảnh khi tìm chữ; 0 = như bản cũ (chậm ~8 lần)
     "match": {"overlap_tol": 1.5},
     "translate": {
         "enabled": True,
@@ -56,8 +67,11 @@ def load_config(path: str | Path) -> dict:
     cfg["output_dir"] = (root / p["output_dir"]).resolve()
     cfg["work_dir"] = (root / p["work_dir"]).resolve()
     cfg["script_dir"] = cfg["input_dir"] / p.get("script_subdir", "kich_ban")
+    cfg["can_dich_dir"] = (root / p.get("can_dich_dir", "1. Can dich")).resolve()
+    cfg["da_dich_dir"] = (root / p.get("da_dich_dir", "2. Da dich")).resolve()
     cfg["voice_wav"] = (root / cfg["tts"]["voice_wav"]).resolve()
-    for d in (cfg["input_dir"], cfg["output_dir"], cfg["work_dir"], cfg["script_dir"]):
+    for d in (cfg["input_dir"], cfg["output_dir"], cfg["work_dir"], cfg["script_dir"], cfg["can_dich_dir"],
+              cfg["da_dich_dir"]):
         d.mkdir(parents=True, exist_ok=True)
     (cfg["input_dir"] / "_da_xu_ly").mkdir(exist_ok=True)
     return cfg
