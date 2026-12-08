@@ -39,10 +39,14 @@ hầu hết lỗi ở các bản v1–v15.
 
 ### 4.1 Một chương trình, một cách chạy
 - Mở `VietDub.bat` → chương trình chạy giao diện web và bộ điều phối trong **cùng một tiến trình**, trình duyệt tự mở.
-- **Chống chạy 2 bản:** chương trình giữ cổng mạng `127.0.0.1:5000`. Mở lần 2 thấy cổng đã bị giữ bởi VietDub
-  → chỉ mở trình duyệt tới bản đang chạy rồi thoát. Cổng mạng tự nhả ngay khi chương trình tắt (kể cả tắt ngang),
-  nên **không còn file khóa nào có thể bị sót lại** (khác hẳn lỗi "đang có tiến trình khác theo dõi" của bản cũ).
-- Cổng bị chương trình khác chiếm → báo rõ và cho đổi cổng trong Cài đặt.
+- **Chống chạy 2 bản:** chương trình giữ một **khóa của hệ điều hành** (Windows: mutex có tên). Mở lần 2 thấy
+  khóa đã bị giữ → chỉ mở trình duyệt tới bản đang chạy rồi thoát. Hệ điều hành tự nhả khóa ngay khi chương trình
+  tắt (kể cả tắt ngang), nên **không còn khóa nào có thể bị sót lại** (khác hẳn lỗi "đang có tiến trình khác theo
+  dõi" của bản cũ).
+  *(Sửa khi làm GĐ1: bản duyệt ban đầu ghi "giữ cổng mạng". Trên Windows, cách đó có rủi ro cổng còn bị giữ vài
+  phút sau khi tắt, làm mở lại không được — nên đổi sang khóa hệ điều hành. Người dùng thấy y như cũ.)*
+- Cổng mạng (mặc định 5000) bị chương trình khác chiếm → báo rõ và cho đổi số cổng (`dieu_phoi: cong:` trong
+  `config.yaml`).
 
 ### 4.2 Một nơi giữ trạng thái
 - Toàn bộ hàng chờ, trạng thái, số lần thử, lỗi được lưu trong **một file cơ sở dữ liệu SQLite** `_work\vietdub.db`
