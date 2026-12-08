@@ -59,3 +59,6 @@ ket_qua.xml
 # Kết quả thử model / kiểm tra máy
 so_sanh_model*.xlsx
 kiem_tra_ket_qua.txt
+
+# cài đặt chỉnh trên giao diện (riêng máy fen)
+cai_dat.yaml

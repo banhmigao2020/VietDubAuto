@@ -204,10 +204,14 @@ tr.do td{background:#fdeaea}tr.vang td{background:#fff6dc}tr.da_sua textarea{bor
 #dan{width:100%;min-height:140px;font:13px Consolas,monospace}
 #hop_dan{background:#fff7e0;border:1px solid #f0d58a;padding:10px;margin:10px 0;display:none}
 #tb{margin:8px 0;font-weight:600}
+details{margin:8px 0}summary{cursor:pointer;color:#0b5cad}.bc td{font-size:13px;padding:3px 8px}
+pre{background:#f7f7f7;padding:8px;font:12px Consolas,monospace;white-space:pre-wrap;max-height:300px;overflow:auto}
 </style>
 <p><a href="/">← Danh sách video</a></p>
 <div class="dau"><h2 id="ten" style="margin:0">…</h2><span class="the" id="tt"></span><span class="gc" id="tom"></span></div>
 <div class="gc" id="ghi"></div>
+<details id="hop_buoc"><summary>Các bước xử lý và nhật ký của video này</summary>
+<table class="bc"><tbody id="buoc"></tbody></table><pre id="nk"></pre></details>
 <div id="hop_dan"><b>Dán bản dịch</b> — chép nguyên câu trả lời của ChatGPT / Claude (dòng dạng <code>ID | câu</code>) rồi dán
 vào đây. Phim dài: dán từng phần, mỗi lần một phần.<br><textarea id="dan" placeholder="1 | Bệ hạ, thần có việc gấp cần bẩm báo.&#10;2 | Các ngươi lui xuống trước đi."></textarea><br>
 <button class="nut chinh" onclick="dan()">Nhận bản dịch đã dán</button></div>
@@ -251,7 +255,13 @@ async function dan(){const t=document.getElementById('dan').value;
  const r=await fetch(`/api/video/${VID}/dan_ban_dich`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({noi_dung:t})});
  const j=await r.json();if(!j.ok){tb(j.loi);return}document.getElementById('dan').value='';
  tb(`Đã nhận ${j.so_dong} câu (ID ${j.tu_id}–${j.den_id}). VietDub đang ghép vào bản dịch…`);setTimeout(tai,2500)}
+const dg=g=>g==null?'':(g<60?g.toFixed(1)+' giây':Math.floor(g/60)+' phút '+Math.round(g%60)+' giây');
+async function tai_buoc(){try{const j=await (await fetch(`/api/video/${VID}/chi_tiet`)).json();
+ document.getElementById('buoc').innerHTML=j.buoc.map(b=>`<tr><td>${b.luot==1?'Lượt 1':'Lượt 2'}</td><td>${b.xong?'✔':'·'} ${e(b.ten)}</td>
+  <td>${dg(b.giay)}</td><td class="gc">${e(b.ghi_chu)}</td></tr>`).join('')+(j.con_lai!=null?`<tr><td></td><td colspan="3"><b>Còn lại ước tính: ~${Math.max(1,Math.round(j.con_lai/60))} phút</b></td></tr>`:'');
+ document.getElementById('nk').textContent=j.nhat_ky.join('\n')||'(chưa có nhật ký)'}catch(err){}}
 async function tai(){
+ tai_buoc();
  const r=await fetch(`/api/video/${VID}/cau`);const j=await r.json();
  if(!j.ok){document.getElementById('ten').textContent='Video #'+VID;tb(j.loi);setTimeout(tai,5000);return}
  const dang=(D&&D.trang_thai)!==j.trang_thai||!D;D=j;
