@@ -55,7 +55,7 @@ const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;
 async function tai(){
  try{
   const r=await (await fetch('/api/video')).json();
-  document.getElementById('ds').innerHTML=r.danh_sach.map(v=>`<tr><td>${v.ma_phim}</td><td>${e(v.ten_file)}</td>
+  document.getElementById('ds').innerHTML=r.danh_sach.map(v=>`<tr><td>${v.ma_phim}</td><td><a href="/video/${v.id}">${e(v.ten_file)}</a>${['xong','cho_ban_dich'].includes(v.trang_thai)?`<br><a href="/video/${v.id}"><small>✎ Sửa / dán bản dịch</small></a>`:''}</td>
    <td class="tt ${v.trang_thai}">${e(v.nhan)}${v.trang_thai=='dang_xu_ly'?`<br><small>${e(v.buoc)} ${v.phan_tram}%</small>`:''}</td>
    <td>${v.loi?`<div class="loi">${e(v.loi)}</div>`:''}<div class="gc">${e(v.ghi_chu)}</div></td>
    <td>${v.nut.map(n=>`<button onclick="bam(${v.id},'${n.ma}','${v.trang_thai}','${e(n.nhan)}')">${e(n.nhan)}</button>`).join('')}</td></tr>`).join('');
@@ -125,6 +125,9 @@ def tao_app(cfg: dict, kho: Kho, bo: BoDieuPhoi) -> Flask:
     @app.get("/")
     def trang_chu():
         return TRANG_TAM.replace("{PHIEN_BAN}", PHIEN_BAN)
+
+    from .web_chi_tiet import gan_chi_tiet
+    gan_chi_tiet(app, cfg, kho, bo)                 # GĐ3a: sửa bản dịch / nghe thử / dán bản dịch
 
     return app
 
