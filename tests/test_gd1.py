@@ -275,6 +275,34 @@ def test_S11b_file_goc_bi_khoa_lau(mt):
     assert mt.tt(ten) == "xong"
 
 
+@pytest.mark.skipif(not LA_WINDOWS, reason="Khóa file kiểu Windows chỉ có trên Windows")
+def test_S11c_loai_bo_khi_du_lieu_tam_co_file_dang_mo(mt):
+    """Lỗi tìm ra khi tự soát code: Loại bỏ mà thư mục tạm có file đang bị mở -> trước đây kẹt ở 'Đang xử lý'."""
+    mt.mo()
+    ten = "Tạm bị mở.mp4"
+    mt.tha(ten, giay_moi_buoc=0.8)
+    mt.cho_tt(ten, "dang_xu_ly", 15)
+    thu_muc = mt.thu_muc_cua(ten)
+    mt.cho(lambda: _dem(mt.chay_log(thu_muc), "XONG kiem_tra") == 1, 15, "chưa chạy xong bước đầu")
+    f = open(thu_muc / "chay.log", "rb")              # giả lập: file trong _work đang mở ở chương trình khác
+    try:
+        ma, kq = mt.bam(ten, "loai_bo", "dang_xu_ly")
+        assert ma == 200, kq
+        v = mt.v(ten)
+        assert v["trang_thai"] == "da_loai_bo", f"bị kẹt ở trạng thái {v['trang_thai']}"
+        assert "chưa xóa được dữ liệu tạm" in v["ghi_chu"], v["ghi_chu"]
+        assert (mt.vgoc / "_da_loai_bo" / ten).exists()
+        ma, kq = mt.bam(ten, "dua_lai", "da_loai_bo")  # vẫn còn file mở -> phải báo, không làm dở dang
+        assert ma == 409 and "Đóng chương trình đó" in kq["loi"], kq
+        assert (mt.vgoc / "_da_loai_bo" / ten).exists() and not (mt.vgoc / ten).exists()
+    finally:
+        f.close()
+    ma, kq = mt.bam(ten, "dua_lai", "da_loai_bo")
+    assert ma == 200, kq
+    mt.cho_tt(ten, "xong", 40)
+    assert _dem(mt.chay_log(mt.thu_muc_cua(ten)), "KHOI_DONG") == 1, "không xử lý lại từ đầu"
+
+
 # ============================== kịch bản phụ ==============================
 def test_P1_dang_chep_thi_chua_xu_ly(mt):
     mt.mo()

@@ -19,6 +19,7 @@ MO_TA = {
     "S10b": "Lỗi tạm thời 2 lần rồi qua: xong bình thường",
     "S11a": "File gốc bị khóa một lúc: chờ rồi chuyển được",
     "S11b": "File gốc bị khóa lâu: báo, rồi tự chuyển khi hết khóa",
+    "S11c": "Loại bỏ khi dữ liệu tạm có file đang mở: không bị kẹt",
     "S16": "Đường dẫn có dấu tiếng Việt và khoảng trắng",
     "P1": "File đang chép thì chưa xử lý",
     "P2": "Bấm nút khi trạng thái đã đổi: không làm gì",
