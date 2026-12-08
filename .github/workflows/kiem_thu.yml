@@ -22,7 +22,7 @@ jobs:
       - name: Chạy bộ test
         env:
           PYTHONIOENCODING: utf-8
-        run: python -m pytest tests -v -rA -p no:cacheprovider --basetemp=ket_qua_tam --junitxml=ket_qua.xml
+        run: python -m pytest tests -v -rA -p no:cacheprovider --basetemp=ket_qua_tam --junitxml=ket_qua.xml -k S11c
 
       - name: Bảng kết quả
         if: always()

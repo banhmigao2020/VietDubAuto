@@ -201,11 +201,6 @@ class BoDieuPhoi(threading.Thread):
                     pass
             elif tt in ("xong", "da_loai_bo"):
                 # fen thả lại video đã xong / đã loại bỏ vào Video gốc -> xử lý lại
-                if tt == "da_loai_bo":                 # video đã loại bỏ thì phải làm lại từ đầu
-                    try:
-                        fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), lan=1)
-                    except OSError:
-                        pass
                 self._kich_thuoc[v["id"]] = (size, 0)
                 self.kho.cap_nhat(v["id"], trang_thai="dang_chep", vi_tri=None, so_lan_thu=0, loi="",
                                   da_don=0, ten_trong_loai_bo="", ghi_chu="Video được thả lại — sẽ xử lý lại")
@@ -393,23 +388,11 @@ class BoDieuPhoi(threading.Thread):
                     fileops.chuyen_vao(f, cat, 1, 0)
                 except OSError as e:
                     log.warning("Không chuyển được %s: %s", f.name, e)
-        ghi_chu = "" if ten_moi else "Không thấy file gốc — chỉ xóa dữ liệu tạm"
-        try:
-            fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
-        except OSError as e:
-            # Video đã được cất đi rồi: vẫn phải ghi nhận "Đã loại bỏ", không được để kẹt ở trạng thái cũ.
-            ghi_chu = ("Đã loại bỏ, nhưng chưa xóa được dữ liệu tạm (có file đang mở ở chương trình khác?). "
-                       f"Sẽ xóa lại khi bấm 'Đưa lại hàng chờ'. Chi tiết: {e}")
+        fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
         self._kich_thuoc.pop(v["id"], None)
         self.kho.cap_nhat(v["id"], trang_thai="da_loai_bo", ten_trong_loai_bo=ten_moi, vi_tri=None, pid=None,
-                          buoc="", phan_tram=0, so_lan_thu=0, thu_lai_luc=None, ghi_chu=ghi_chu)
-
-    def _xoa_tam_hoac_bao(self, v: dict, viec: str) -> None:
-        try:
-            fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
-        except OSError as e:
-            raise LoiThaoTac(f"Không {viec} được: dữ liệu tạm đang có file mở ở chương trình khác. Đóng chương "
-                             f"trình đó rồi bấm lại. Chi tiết: {e}", 409)
+                          buoc="", phan_tram=0, so_lan_thu=0, thu_lai_luc=None,
+                          ghi_chu="" if ten_moi else "Không thấy file gốc — chỉ xóa dữ liệu tạm")
 
     def _lenh_dua_lai(self, v: dict):
         src = self.thu_muc_loai_bo / (v["ten_trong_loai_bo"] or v["ten_file"])
@@ -418,7 +401,6 @@ class BoDieuPhoi(threading.Thread):
         dich = self.goc / v["ten_file"]
         if dich.exists():
             raise LoiThaoTac("Trong Video gốc đã có file trùng tên", 409)
-        self._xoa_tam_hoac_bao(v, "đưa lại")          # "xử lý từ đầu": không được dùng lại dữ liệu tạm cũ
         fileops.chuyen_toi(src, dich, self._lan_thu_file, self._cho_thu_file)
         goc = Path(v["ten_file"]).stem
         for thu_muc, ve in ((self.thu_muc_loai_bo, self.goc),
@@ -438,11 +420,11 @@ class BoDieuPhoi(threading.Thread):
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, thu_lai_luc=None)
 
     def _lenh_lam_lai(self, v: dict):
-        self._xoa_tam_hoac_bao(v, "làm lại từ đầu")
+        fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
         self._da_chet.add(v["id"])
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
                           ghi_chu="", buoc="", phan_tram=0, thu_lai_luc=None)
 
     def _lenh_don_dep(self, v: dict):
-        self._xoa_tam_hoac_bao(v, "dọn dữ liệu tạm")
+        fileops.xoa_thu_muc_tam(self.tam, self._thu_muc_cua(v), self._lan_thu_file, self._cho_thu_file)
         self.kho.cap_nhat(v["id"], da_don=1)
