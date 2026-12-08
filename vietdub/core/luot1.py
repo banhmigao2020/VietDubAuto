@@ -215,19 +215,66 @@ class Luot1:
                 + bo)
 
     # ---------------- 3. nghe tiếng ----------------
-    def _tach_am(self) -> Path:
-        wav = self.thu_muc / "am_thanh_16k.wav"
-        if wav.exists() and wav.stat().st_size > 1000:
-            return wav
-        tam = self.thu_muc / "am_thanh_16k.dang_ghi.wav"
-        r = subprocess.run([self.ffmpeg, "-y", "-v", "error", "-nostdin", "-i", str(self.video), "-vn", "-ac", "1",
-                            "-ar", "16000", str(tam)], capture_output=True, text=True, encoding="utf-8",
+    # ---------------- 3. nghe tiếng ----------------
+    def _do_am(self, luong: int, so_kenh: int, giay: float = 600.0) -> dict:
+        """Đo độ to (dB) của từng kênh và của bản gộp các kênh, trên tối đa `giay` giây đầu của một luồng âm thanh."""
+        import numpy as np
+        r = subprocess.run([self.ffmpeg, "-v", "error", "-nostdin", "-i", str(self.video), "-map", f"0:a:{luong}",
+                            "-t", f"{giay:.0f}", "-ac", str(min(max(so_kenh, 1), 2)), "-ar", "8000", "-f", "f32le", "-"],
+                           capture_output=True, stdin=subprocess.DEVNULL, creationflags=_KHONG_CUA_SO)
+        x = np.frombuffer(r.stdout, dtype=np.float32)
+        if r.returncode != 0 or x.size == 0:
+            return {"loi": r.stderr.decode("utf-8", "replace")[-200:]}
+        db = lambda v: round(float(20 * np.log10(np.sqrt(np.mean(v.astype(np.float64) ** 2)) + 1e-9)), 1)  # noqa
+        if so_kenh >= 2:
+            x = x[: x.size // 2 * 2].reshape(-1, 2)
+            return {"trai": db(x[:, 0]), "phai": db(x[:, 1]), "gop": db(x.mean(axis=1))}
+        return {"gop": db(x)}
+
+    def _tach_am(self) -> tuple[Path, dict]:
+        """Tách âm thanh 16 kHz một kênh để nghe tiếng. KHÔNG gộp mù các kênh:
+        - video có nhiều luồng âm thanh -> lấy luồng to nhất;
+        - phim re-up hay ĐẢO SÓNG ÂM một kênh (né quét bản quyền): nghe bằng loa vẫn bình thường, nhưng gộp hai kênh
+          thì triệt tiêu thành IM LẶNG (lỗi trên máy fen 08/12: phim 大唐 ra file câm, cả FunASR lẫn whisper 0 câu;
+          bản v15 cũng gộp như vậy) -> bản gộp nhỏ hơn hẳn từng kênh thì chỉ lấy kênh to hơn."""
+        wav = self.thu_muc / "am_thanh_16k_v2.wav"
+        f_cach = self.thu_muc / "am_thanh_cach_tach.json"
+        if wav.exists() and wav.stat().st_size > 1000 and f_cach.exists():
+            return wav, self._doc(f_cach, {})
+        import json as _json
+        r = subprocess.run([self.ffprobe, "-v", "error", "-select_streams", "a", "-show_entries", "stream=channels",
+                            "-of", "json", str(self.video)], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", stdin=subprocess.DEVNULL, creationflags=_KHONG_CUA_SO)
+        try:
+            kenh = [int(st.get("channels") or 1) for st in _json.loads(r.stdout or "{}").get("streams", [])]
+        except Exception:
+            kenh = []
+        if not kenh:
+            raise can_xem("nghe_tieng", "Không đọc được luồng âm thanh của video.",
+                          "Kiểm tra video có tiếng không; tải lại video rồi thả lại.")
+        do = [{"luong": i, "so_kenh": k, **self._do_am(i, k)} for i, k in enumerate(kenh[:6])]
+        tot = max(do, key=lambda d: max(d.get("trai", -200), d.get("phai", -200), d.get("gop", -200)))
+        loc, cach = ["-ac", "1"], "gộp các kênh"
+        if tot["so_kenh"] >= 2 and "trai" in tot:
+            to_nhat = max(tot["trai"], tot["phai"])
+            if to_nhat > -50 and tot["gop"] < to_nhat - 10:          # gộp mà nhỏ đi > 10 dB = hai kênh triệt tiêu
+                k = 0 if tot["trai"] >= tot["phai"] else 1
+                loc = ["-af", f"pan=mono|c0=c{k}"]
+                cach = f"chỉ lấy kênh {'trái' if k == 0 else 'phải'} (gộp hai kênh bị triệt tiêu: " \
+                       f"{tot['gop']} dB so với {to_nhat} dB)"
+        tam = self.thu_muc / "am_thanh_16k.dang_ghi.wav"
+        r = subprocess.run([self.ffmpeg, "-y", "-v", "error", "-nostdin", "-i", str(self.video), "-map",
+                            f"0:a:{tot['luong']}", "-vn", *loc, "-ar", "16000", str(tam)], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                           creationflags=_KHONG_CUA_SO)
         if r.returncode != 0:
             raise can_xem("nghe_tieng", f"Không tách được âm thanh khỏi video ({r.stderr.strip()[-200:]}).",
                           "Kiểm tra video có tiếng không; tải lại video rồi thả lại.")
         tam.replace(wav)
-        return wav
+        info = {"cac_luong": do, "luong_chon": tot["luong"], "cach": cach}
+        self._ghi("am_thanh_cach_tach.json", info)
+        self._ghi_log(f"TACH_AM {_json.dumps(info, ensure_ascii=False)}")
+        return wav, info
 
     def nghe_tieng(self) -> str:
         from .. import asr as m_asr
@@ -240,8 +287,15 @@ class Luot1:
         if not info.get("has_audio", True):
             self._ghi("nghe_tieng.json", [])
             return "video không có tiếng — bỏ qua"
-        wav = self._tach_am()
+        wav, am = self._tach_am()
         self._tien_do("nghe_tieng", 10)
+        to = max(max(d.get("trai", -200), d.get("phai", -200), d.get("gop", -200)) for d in am.get("cac_luong", []))
+        if to < -55:
+            self._ghi("nghe_tieng.json", [])
+            self._ghi("nghe_tieng_chan_doan.json", {"am_thanh": am})
+            return f"0 câu nói — CẢNH BÁO: âm thanh của video gần như im lặng ({to} dB), không có gì để nghe"
+        if am.get("cach", "").startswith("chỉ lấy"):
+            self.in_ra(f"    Âm thanh: {am['cach']}")
         thu = [dong_co] + [e for e in ("funasr", "whisper") if e != dong_co]
         thieu, loi, rong, chan_doan = [], [], [], {}
         for e in thu:
@@ -260,6 +314,7 @@ class Luot1:
                 loi.append(f"{e}: {str(ex)[:200]}")
                 continue
             chan_doan[e] = {**cd, "so_cau": len(segs), "giay": round(time.time() - t0, 1)}
+            chan_doan["am_thanh"] = am
             self._ghi("nghe_tieng_chan_doan.json", chan_doan)
             self._ghi_log(f"NGHE_TIENG {e} {json.dumps(chan_doan[e], ensure_ascii=False)}")
             if not segs:
@@ -270,7 +325,8 @@ class Luot1:
                 continue
             self._ghi("nghe_tieng.json", [asdict(s) for s in segs])
             them = f"; {', '.join(rong)} ra 0 câu" if rong else ""
-            return f"{len(segs)} câu nói (bằng {e}{them})"
+            kenh = f"; âm thanh: {am['cach']}" if am.get("cach", "").startswith("chỉ lấy") else ""
+            return f"{len(segs)} câu nói (bằng {e}{them}){kenh}"
         if rong and not loi:
             # Mọi bộ đều chạy được nhưng không nghe ra câu nào: vẫn đi tiếp bằng chữ trên hình, nhưng ghi rõ.
             self._ghi("nghe_tieng.json", [])

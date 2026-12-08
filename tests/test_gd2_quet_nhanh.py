@@ -146,3 +146,64 @@ def test_L15_chua_cai_bo_nghe_tieng_thi_can_xem(tmp_path, monkeypatch):
     l1 = _luot1(tmp_path, monkeypatch, thieu, thieu)
     with pytest.raises(LoiCanXem, match="Chưa cài bộ nhận dạng giọng nói"):
         l1.nghe_tieng()
+
+
+# ============================== L18–L20: tách âm thanh ==============================
+def _video_am(tmp_path: Path, ten: str, loc: str, them: list[str] | None = None) -> Path:
+    """Video mẫu với âm thanh được biến đổi bằng bộ lọc ffmpeg `loc`."""
+    import subprocess
+    ra = tmp_path / ten
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(MAU), *(them or []), "-filter_complex", loc,
+                    "-map", "0:v", "-map", "[a]", *(["-map", "[b]"] if "[b]" in loc else []), "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "96k", str(ra)], check=True)
+    return ra
+
+
+def _do_db(wav: Path) -> float:
+    import wave
+
+    import numpy as np
+    with wave.open(str(wav)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float64) / 32767
+    return 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)
+
+
+def _luot1_video(tmp_path, monkeypatch, video: Path, nghe=None):
+    l1 = _luot1(tmp_path, monkeypatch, nghe or (lambda w, c, cd=None: []), lambda w, c, cd=None: [])
+    l1.video = video
+    (l1.thu_muc / "xong_kiem_tra").unlink(missing_ok=True)
+    l1.kiem_tra()
+    return l1
+
+
+@pytest.mark.parametrize("ten,loc,cach", [
+    ("dao_pha.mp4", "[0:a]pan=stereo|c0=c0|c1=-1*c0[a]", "chỉ lấy kênh trái"),       # lỗi phim 大唐 (08/12)
+    ("binh_thuong.mp4", "[0:a]pan=stereo|c0=c0|c1=c0[a]", "gộp các kênh"),
+    ("hai_luong.mp4", "[0:a]volume=0[a];[0:a]acopy[b]", "gộp các kênh"),              # luồng 1 câm, luồng 2 có tiếng
+])
+def test_L18_tach_am_thanh_khong_bi_cam(tmp_path, monkeypatch, ten, loc, cach):
+    video = _video_am(tmp_path, ten, loc)
+    nghe_duoc = {}
+
+    def fun(wav, cfg, cd=None):
+        nghe_duoc["db"] = _do_db(Path(wav))
+        return []
+
+    l1 = _luot1_video(tmp_path, monkeypatch, video, fun)
+    l1.nghe_tieng()
+    assert nghe_duoc["db"] > -35, f"bộ nghe tiếng nhận âm thanh gần như câm ({nghe_duoc['db']:.1f} dB)"
+    import json as _j
+    info = _j.loads((l1.thu_muc / "am_thanh_cach_tach.json").read_text(encoding="utf-8"))
+    assert info["cach"].startswith(cach), info
+    if ten == "hai_luong.mp4":
+        assert info["luong_chon"] == 1
+
+
+def test_L19_am_thanh_im_lang_bao_ro(tmp_path, monkeypatch):
+    video = _video_am(tmp_path, "cam.mp4", "[0:a]volume=0[a]")
+
+    def khong_duoc_goi(w, c, cd=None):
+        raise AssertionError("âm thanh im lặng thì không cần chạy bộ nghe tiếng")
+
+    l1 = _luot1_video(tmp_path, monkeypatch, video, khong_duoc_goi)
+    assert "âm thanh của video gần như im lặng" in l1.nghe_tieng()
