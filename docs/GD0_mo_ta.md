@@ -1,7 +1,6 @@
 # VietDubAuto — Bản mô tả GĐ0 (bản làm lại)
 
-> **Trạng thái:** Đã chốt Q1–Q7 (08/12/2026, xem mục 16) — chờ fen xác nhận duyệt toàn bộ để bắt đầu GĐ1.
-> Chưa có dòng code nào được viết theo bản này.
+> **Trạng thái:** ĐÃ DUYỆT (08/12/2026). Đã chốt Q1–Q7 (mục 16). Đang làm GĐ1.
 > **Ngày lập:** 08/12/2026 · **Bản gốc để so sánh:** commit "Bản gốc v15".
 
 ---
