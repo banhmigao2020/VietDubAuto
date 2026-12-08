@@ -103,6 +103,8 @@ Không còn: "Xóa" kiểu cũ, "Thử lại khi đang chạy" (trùng chức n�
 | ↻ Thử ngay | Bỏ thời gian chờ, đưa lên **đầu** hàng chờ | Làm tiếp từ điểm đã lưu |
 | ↻ Làm lại từ đầu | Xóa dữ liệu tạm, đặt lại số lần thử = 0, đưa vào cuối hàng chờ | Xử lý lại toàn bộ |
 | 🗑 Dọn dữ liệu tạm | Xóa `_work\<mã video>` của video đã xong | Không đụng video thành phẩm |
+| 🎙 Lồng tiếng lại *(08/12)* | Video **Xong**: đưa video gốc về, giữ phần quét chữ / nghe tiếng, đọc thêm bản dịch mới trong `2. Da dich` (ghép lên bản cũ, file mới thắng — sửa vài câu chỉ cần thả file có các câu đó), làm lại tạo giọng → ghép video | Câu không đổi dùng lại giọng đã tạo; thành phẩm cũ bị thay |
+| ↻ Làm lại từ đầu *(cả video Xong, 08/12)* | Như trên nhưng xóa dữ liệu tạm, chạy lại cả quét chữ; bản dịch đã dùng tự trả về `2. Da dich` | Đã "Dọn dữ liệu tạm" thì chỉ còn nút này |
 
 Mỗi nút có hộp xác nhận ghi rõ hệ quả. Nút bấm khi trạng thái đã đổi (ví dụ video vừa xong) → báo
 "Trạng thái đã thay đổi, không làm gì" thay vì làm sai.

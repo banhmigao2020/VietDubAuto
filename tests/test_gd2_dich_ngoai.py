@@ -197,3 +197,51 @@ def test_S24_ma_cua_video_chua_toi_luot_thi_cho():
     assert u is None and "chưa tới lượt" in ly_do
     u, ly_do = nhan_ra(doc, [a], {"VD0001"})                     # mã lạ: xét nội dung -> khớp Phim A
     assert u is a and "bỏ qua mã" in ly_do
+
+
+# ============================== R01–R03: chạy lại video đã xong ==============================
+def _xong(tao_mt):
+    mt, ten, v = _mo(tao_mt)
+    _excel_dich(mt, v, "ban dich.xlsx")
+    mt.cho_tt(ten, "xong", 240)
+    return mt, ten, v
+
+
+def test_R01_long_tieng_lai_voi_cau_sua(tao_mt):
+    """Fen sửa câu 2 -> thả file chỉ có câu 2 -> bấm 'Lồng tiếng lại': không quét chữ lại, câu khác giữ nguyên."""
+    mt, ten, v = _xong(tao_mt)
+    tm = mt.thu_muc_cua(ten)
+    _luu(mt, "sua cau 2.txt", f"[{v['ma_phim']}]\n2 | Lui hết ra ngoài cho ta.\n")
+    ma, kq = mt.bam(ten, "long_tieng_lai", "xong")
+    assert ma == 200, kq
+    x = mt.cho_tt(ten, "xong", 240)
+    assert x["loi"] == ""
+    srt = (mt.ra / "Tập 01 – Phim thử.vi.srt").read_text(encoding="utf-8")
+    assert "Lui hết ra ngoài cho ta." in srt and "Các ngươi lui xuống" not in srt and VI[1] in srt
+    log = [d for _, d in mt.chay_log(tm)]
+    assert log.count("XONG quet_chu") == 1, "lồng tiếng lại không được quét chữ lại"
+    assert log.count("XONG tao_giong") == 2 and log.count("XONG ghep") == 2
+    assert (mt.vgoc / "_da_xu_ly" / ten).exists() and not (mt.vgoc / ten).exists()
+    assert (mt.goc / "2. Da dich" / "_da_dung" / "sua cau 2.txt").exists()
+
+
+def test_R02_lam_lai_tu_dau_tu_tra_ban_dich(tao_mt):
+    mt, ten, v = _xong(tao_mt)
+    ma, kq = mt.bam(ten, "lam_lai", "xong")
+    assert ma == 200, kq
+    mt.cho_tt(ten, ("cho", "dang_xu_ly", "cho_ban_dich"), 30)
+    assert (mt.goc / "2. Da dich" / "ban dich.xlsx").exists() or \
+        (mt.goc / "2. Da dich" / "_da_dung" / "ban dich.xlsx").exists()
+    mt.cho_tt(ten, "xong", 300)                               # quét chữ lại -> tự nhận lại bản dịch -> xong
+    log = [d for _, d in mt.chay_log(mt.thu_muc_cua(ten))]
+    assert log.count("XONG quet_chu") == 1                    # thư mục tạm mới: chỉ có lần chạy lại
+    assert (mt.goc / "2. Da dich" / "_da_dung" / "ban dich.xlsx").exists()
+
+
+def test_R03_da_don_tam_thi_chi_con_lam_lai_tu_dau(tao_mt):
+    mt, ten, v = _xong(tao_mt)
+    assert {n["ma"] for n in mt.v(ten)["nut"]} == {"don_dep", "lam_lai", "long_tieng_lai"}
+    assert mt.bam(ten, "don_dep", "xong")[0] == 200
+    assert {n["ma"] for n in mt.v(ten)["nut"]} == {"lam_lai"}
+    ma, kq = mt.bam(ten, "long_tieng_lai", "xong")
+    assert ma == 409
