@@ -134,7 +134,7 @@ Mỗi nút có hộp xác nhận ghi rõ hệ quả. Nút bấm khi trạng thá
 |---|---|
 | Kiểm tra video | Cả bước (nhanh) |
 | Quét chữ Trung (OCR) | **Mỗi đoạn 60 giây phim** (bản cũ: dừng là quét lại từ đầu) |
-| Nghe tiếng (ASR) | Mỗi đoạn |
+| Nghe tiếng (ASR) | Cả bước *(sửa 08/12: chia đoạn âm thanh sẽ cắt ngang câu nói; bước này nhanh ~4 phút/giờ phim)* |
 | Xuất file cần dịch | Cả bước (nhanh) |
 | Nhận bản dịch | Từng file đã nhận; ghép theo ID |
 | Tạo giọng | Từng câu (đã có) |
@@ -462,8 +462,12 @@ Dùng video mẫu 10 giây đi kèm + giọng giả. Không cần API key.
 | S16 | Đường dẫn có dấu tiếng Việt và khoảng trắng | Chạy bình thường |
 
 ### 13.2 `KIEM_TRA.bat` trên máy fen
-Sau mỗi lần cập nhật, fen chạy một lần: in **ĐẠT / LỖI** từng mục (Python, ffmpeg, Ollama, key Groq, model,
-giọng mẫu, mô hình OCR/ASR/TTS, chạy thử video mẫu 10 giây) + số phiên bản. Fen chụp màn hình gửi tui.
+Sau mỗi lần cập nhật, fen chạy một lần: in **ĐẠT / LỖI** từng mục (Python, ffmpeg, thư viện, bộ đọc chữ, bộ nghe
+tiếng, các thư mục, giọng mẫu, chạy thử video mẫu 10 giây) + số phiên bản. Fen chụp màn hình gửi tui (hoặc gửi
+file `kiem_tra_ket_qua.txt`). *(Sửa 08/12: bỏ mục Ollama / key Groq vì dịch tự động đã hoãn.)*
+**Kéo thả một video vào `KIEM_TRA.bat`** → chạy luôn lượt 1 trên video đó: xuất file cần dịch vào `1. Can dich` và in
+thời gian từng bước (giây xử lý cho mỗi phút phim). Chưa có `.venv` trong thư mục thì dùng tạm môi trường Python của
+bản cũ `D:\VIETDUB\VietDubAuto\.venv` (chỉ đọc, không sửa bản cũ).
 
 ## 14. Cập nhật và cấu hình
 - Bản mới đăng ở mục **Releases** trên GitHub dạng zip; fen tải về, chạy `CAP_NHAT.bat`.

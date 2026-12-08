@@ -8,7 +8,7 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -16,8 +16,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Cài thư viện cần cho lõi (không cài mô hình AI)
-        run: python -m pip install pyyaml flask pytest openpyxl
+      - name: Cài thư viện cần cho lõi + bộ đọc chữ (không cài mô hình nghe tiếng / giọng)
+        run: python -m pip install pyyaml flask pytest openpyxl numpy opencv-python-headless rapidocr-onnxruntime
+
+      - name: Cài ffmpeg (nếu máy GitHub chưa có)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress }
+          ffmpeg -version | Select-Object -First 1
 
       - name: Chạy bộ test
         env:

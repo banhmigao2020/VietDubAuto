@@ -37,14 +37,19 @@ DUOC_PHEP = {
     "uu_tien": {"cho"},
     "tam_dung": {"dang_xu_ly"},
     "tiep_tuc": {"tam_dung"},
-    "loai_bo": {"dang_chep", "cho", "dang_xu_ly", "tam_dung", "loi_thu_lai", "loi_can_xem"},
+    "loai_bo": {"dang_chep", "cho", "dang_xu_ly", "tam_dung", "loi_thu_lai", "loi_can_xem", "cho_ban_dich"},
     "dua_lai": {"da_loai_bo"},
     "thu_ngay": {"loi_thu_lai"},
     "lam_lai": {"loi_can_xem"},
     "don_dep": {"xong"},
 }
 
-MA_XONG, MA_LOI_TAM, MA_LOI_CAN_XEM = 0, 2, 3
+MA_XONG, MA_LOI_TAM, MA_LOI_CAN_XEM, MA_CHO_DICH = 0, 2, 3, 5
+
+
+def ma_phim(vid: int) -> str:
+    """Mã phim ghi trong tên file cần dịch, để nhận ra bản dịch trả về là của video nào (mục 8.3)."""
+    return f"VD{int(vid):04d}"
 
 
 def cau_hinh_dieu_phoi(cfg: dict) -> dict:
@@ -75,6 +80,7 @@ class BoDieuPhoi(threading.Thread):
         self.thu_muc_xong = self.goc / "_da_xu_ly"
         self.thu_muc_loai_bo = self.goc / "_da_loai_bo"
         self.thu_muc_kich_ban: Path = cfg["script_dir"]
+        self.can_dich: Path = cfg.get("can_dich_dir") or (cfg["_root"] / "1. Can dich")
         self.tam: Path = cfg["work_dir"]
         self.ra: Path = cfg["output_dir"]
         self.duoi = {e.lower() for e in ((cfg.get("watch") or {}).get("extensions") or DUOI_VIDEO_MAC_DINH)}
@@ -215,7 +221,7 @@ class BoDieuPhoi(threading.Thread):
             if v["trang_thai"] == "dang_chep":       # đang chép thì bị hủy / xóa
                 self.kho.xoa(v["id"])
                 self._kich_thuoc.pop(v["id"], None)
-            elif v["trang_thai"] in ("cho", "tam_dung", "loi_thu_lai"):
+            elif v["trang_thai"] in ("cho", "tam_dung", "loi_thu_lai", "cho_ban_dich"):
                 self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", vi_tri=None,
                                   loi="Không còn thấy file gốc trong Video gốc (bị xóa, đổi tên hoặc chuyển đi?)")
 
@@ -266,7 +272,8 @@ class BoDieuPhoi(threading.Thread):
         thu_muc.mkdir(parents=True, exist_ok=True)
         (thu_muc / "ket_qua.json").unlink(missing_ok=True)
         lenh = [sys.executable, "-m", "vietdub.core.worker", "--config", str(self.cfg["_config_path"]),
-                "--video", str(src), "--thu-muc-tam", str(thu_muc), "--che-do", str(self.dp["che_do"])]
+                "--video", str(src), "--thu-muc-tam", str(thu_muc), "--che-do", str(self.dp["che_do"]),
+                "--ma-phim", ma_phim(v["id"])]
         self._proc = tientrinh.chay(lenh, thu_muc / "nhat_ky.txt", self._thu_muc_goi)
         self._proc_id = v["id"]
         self._da_chet.discard(v["id"])
@@ -295,6 +302,12 @@ class BoDieuPhoi(threading.Thread):
         thong_bao = str(kq.get("loi") or "")
         if ma == MA_XONG:
             self._hoan_tat(v)
+        elif ma == MA_CHO_DICH:
+            ten = Path(str(kq.get("xlsx") or "")).name
+            self.kho.cap_nhat(v["id"], trang_thai="cho_ban_dich", pid=None, buoc="", phan_tram=100, loi="",
+                              so_lan_thu=0, ghi_chu=f"Đã xuất '{ten}' ({kq.get('so_cau', '?')} câu) vào thư mục "
+                                                    "'1. Can dich'. Dịch xong thì lưu bản dịch vào '2. Da dich'.")
+            log.info("Xong lượt 1, chờ bản dịch: %s", v["ten_file"])
         elif ma == MA_LOI_CAN_XEM:
             self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", pid=None, loi=thong_bao or "Lỗi không xác định")
             log.error("'%s' lỗi cần xem: %s", v["ten_file"], thong_bao)
@@ -362,10 +375,15 @@ class BoDieuPhoi(threading.Thread):
     def _lenh_tiep_tuc(self, v: dict):
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, ghi_chu="")
 
-    def _kich_ban_di_kem(self, ten_video: str) -> list[tuple[Path, Path]]:
-        """(nơi đang nằm, nơi cất trong _da_loai_bo) của bảng lời / từ điển / hồ sơ đi kèm video."""
+    def _kich_ban_di_kem(self, ten_video: str, vid: int | None = None) -> list[tuple[Path, Path]]:
+        """(nơi đang nằm, nơi cất trong _da_loai_bo) của bảng lời / từ điển / hồ sơ / file cần dịch đi kèm video."""
         goc = Path(ten_video).stem
         out = []
+        if vid is not None and self.can_dich.exists():
+            dau = f"[{ma_phim(vid)}]"
+            for f in self.can_dich.iterdir():
+                if f.is_file() and dau in f.name:
+                    out.append((f, self.thu_muc_loai_bo / self.can_dich.name))
         for thu_muc, cat in ((self.goc, self.thu_muc_loai_bo),
                              (self.thu_muc_kich_ban, self.thu_muc_loai_bo / "kich_ban")):
             if thu_muc.exists():
@@ -388,7 +406,7 @@ class BoDieuPhoi(threading.Thread):
                                       ghi_chu="Loại bỏ không được nên đã tạm dừng")
                 raise LoiThaoTac("Không chuyển được video gốc (file đang được chép hoặc đang mở ở chương trình "
                                  f"khác). Thử lại sau. Chi tiết: {e}", 409)
-            for f, cat in self._kich_ban_di_kem(v["ten_file"]):
+            for f, cat in self._kich_ban_di_kem(v["ten_file"], v["id"]):
                 try:
                     fileops.chuyen_vao(f, cat, 1, 0)
                 except OSError as e:

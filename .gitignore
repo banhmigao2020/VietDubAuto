@@ -10,6 +10,8 @@ Video thành phẩm/**
 _work/**
 !_work/**/
 !_work/**/.gitkeep
+1. Can dich/
+2. Da dich/
 
 # Giọng mẫu của bạn (chỉ giữ file hướng dẫn)
 Giong mau/**
@@ -26,6 +28,8 @@ Giong mau/**
 *.mp3
 *.m4a
 *.flac
+# ...trừ video mẫu 10 giây dùng cho KIEM_TRA.bat và test (do tools/tao_video_mau.py tạo, không phải phim thật)
+!mau/video_mau_10s.mp4
 
 # Bí mật: API key, mật khẩu
 bi_mat.yaml
@@ -52,5 +56,6 @@ ket_qua.xml
 # Môi trường Python riêng của thư mục
 .venv/
 
-# Kết quả thử model
+# Kết quả thử model / kiểm tra máy
 so_sanh_model*.xlsx
+kiem_tra_ket_qua.txt
