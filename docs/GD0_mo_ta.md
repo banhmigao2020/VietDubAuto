@@ -437,6 +437,10 @@ Prompt 2 cũng dùng được với công cụ dịch bên ngoài (cách A, mụ
   bước hiện tại + %, thời gian còn lại ước tính, nút (mục 5).
 - **Chi tiết video:** từng bước, nhật ký riêng của video đó, bảng "câu cần sửa" (nghe thử, sửa chữ,
   "Tạo lại câu này"), tải Excel lời thoại.
+  *(GĐ3a — làm trước, 08/12 tối, fen duyệt)* Trang `/video/<id>`: bảng mọi câu (Trung, Việt sửa trực tiếp, số tiếng /
+  tối đa tự đếm khi gõ, đỏ = bị cắt đuôi, vàng = đọc nhanh), nghe tiếng gốc / giọng lồng từng câu, lọc câu cần sửa,
+  xem thành phẩm, tải Excel. "Lưu và lồng tiếng lại" chỉ tạo giọng lại các câu đã sửa. Video "Chờ bản dịch": ô dán
+  nguyên câu trả lời của ChatGPT / Claude, và gõ thẳng câu còn thiếu.
 - **Video "Chờ bản dịch":** 📂 mở file cần dịch · 📋 chép câu lệnh mẫu (mục 8.4) · **ô dán bản dịch** (dán thẳng câu
   trả lời của ChatGPT / Claude, khỏi phải lưu file .txt) · số câu đã nhận / còn thiếu · kết quả kiểm tra.
 - **Nhật ký chung:** như bản cũ.

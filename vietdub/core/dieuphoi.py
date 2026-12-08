@@ -42,6 +42,7 @@ DUOC_PHEP = {
     "thu_ngay": {"loi_thu_lai"},
     "lam_lai": {"loi_can_xem", "xong"},
     "long_tieng_lai": {"xong"},
+    "sua_ban_dich": {"xong", "cho_ban_dich"},        # màn hình sửa bản dịch (GĐ3a) — không phải nút trên bảng
     "don_dep": {"xong"},
 }
 
@@ -57,8 +58,12 @@ def cau_hinh_dieu_phoi(cfg: dict) -> dict:
     return {**MAC_DINH, **(cfg.get("dieu_phoi") or {})}
 
 
-def nut_duoc_bam(v: dict) -> list[str]:
-    out = [k for k, tt in DUOC_PHEP.items() if v["trang_thai"] in tt]
+LENH_CO_DU_LIEU = {"sua_ban_dich"}
+LENH_AN = {"sua_ban_dich"}                           # thao tác của màn hình chi tiết, không hiện thành nút trên bảng
+
+
+def nut_duoc_bam(v: dict, ca_an: bool = False) -> list[str]:
+    out = [k for k, tt in DUOC_PHEP.items() if v["trang_thai"] in tt and (ca_an or k not in LENH_AN)]
     if v.get("da_don"):
         out = [k for k in out if k not in ("don_dep", "long_tieng_lai")]   # đã dọn tạm: chỉ còn làm lại từ đầu
     return out
@@ -105,10 +110,11 @@ class BoDieuPhoi(threading.Thread):
             d.mkdir(parents=True, exist_ok=True)
 
     # ================= giao tiếp với giao diện web =================
-    def goi(self, hanh_dong: str, vid: int, trang_thai_thay: str | None = None, cho: float = 90) -> dict:
+    def goi(self, hanh_dong: str, vid: int, trang_thai_thay: str | None = None, cho: float = 90,
+            du_lieu: dict | None = None) -> dict:
         if not self.is_alive():
             raise LoiThaoTac("Bộ điều phối không chạy", 503)
-        hop: dict = {"xong": threading.Event()}
+        hop: dict = {"xong": threading.Event(), "du_lieu": du_lieu or {}}
         self._lenh.put((hanh_dong, vid, trang_thai_thay, hop))
         if not hop["xong"].wait(cho):
             raise LoiThaoTac("Quá thời gian chờ bộ điều phối", 504)
@@ -518,10 +524,11 @@ class BoDieuPhoi(threading.Thread):
                 raise LoiThaoTac("Không tìm thấy video này", 404)
             if hanh_dong not in DUOC_PHEP:
                 raise LoiThaoTac(f"Thao tác không hợp lệ: {hanh_dong}", 400)
-            if (tt_thay and tt_thay != v["trang_thai"]) or hanh_dong not in nut_duoc_bam(v):
+            if (tt_thay and tt_thay != v["trang_thai"]) or hanh_dong not in nut_duoc_bam(v, ca_an=True):
                 raise LoiThaoTac("Trạng thái đã thay đổi (hiện là: "
                                  f"{NHAN_TRANG_THAI.get(v['trang_thai'], v['trang_thai'])}), không làm gì.", 409)
-            hop["kq"] = getattr(self, "_lenh_" + hanh_dong)(v) or {}
+            ham = getattr(self, "_lenh_" + hanh_dong)
+            hop["kq"] = (ham(v, hop["du_lieu"]) if hanh_dong in LENH_CO_DU_LIEU else ham(v)) or {}
             log.info("Đã %s: %s", hanh_dong, v["ten_file"])
         except LoiThaoTac as e:
             hop["loi"] = e
@@ -666,6 +673,34 @@ class BoDieuPhoi(threading.Thread):
         self.kho.cap_nhat(v["id"], trang_thai="cho_ban_dich", vi_tri=None, so_lan_thu=0, loi="", buoc="",
                           phan_tram=0, ten_trong_da_xu_ly="", ghi_chu="Lồng tiếng lại: đang đọc bản dịch (bản đã có "
                                                                    "+ file mới trong '2. Da dich')...")
+
+    def _lenh_sua_ban_dich(self, v: dict, du_lieu: dict):
+        """Màn hình sửa bản dịch: ghi các câu fen sửa (thắng mọi file), rồi
+        - video Xong: lồng tiếng lại (chỉ câu đổi phải tạo giọng lại);
+        - video Chờ bản dịch: xét lại ngay (đủ câu thì vào hàng chờ)."""
+        tm = self._thu_muc_cua(v)
+        if not (tm / "cau.json").exists():
+            raise LoiThaoTac("Video này chưa có bảng câu (lượt 1 chưa xong).", 409)
+        ids = {str(c["id"]) for c in json.loads((tm / "cau.json").read_text(encoding="utf-8"))}
+        sua = {str(k): str(x or "").strip() for k, x in (du_lieu.get("cau") or {}).items()}
+        la = sorted(k for k in sua if k not in ids)
+        if la:
+            raise LoiThaoTac(f"Có ID không thuộc phim: {', '.join(la[:10])}", 400)
+        if not sua:
+            raise LoiThaoTac("Chưa sửa câu nào.", 400)
+        nhan = self._doc_json(tm / "ban_dich_nhan.json") or {"cau": {}, "file": {}}
+        for k, x in sua.items():
+            if x:
+                nhan["cau"][k] = {"vi": x, "file": "giao_dien"}
+            else:
+                nhan["cau"].pop(k, None)
+        nhan["file"].setdefault("giao_dien", {"loi": [], "cach_nhan": "sửa trên giao diện"})
+        fileops.ghi_nguyen_tu(tm / "ban_dich_nhan.json", json.dumps(nhan, ensure_ascii=False))
+        if v["trang_thai"] == "xong":
+            self._lenh_long_tieng_lai(v)
+        else:
+            self._bd_can_xet.add(v["id"])
+        return {"so_cau_sua": len(sua)}
 
     def _lenh_lam_lai(self, v: dict):
         self._xoa_tam_hoac_bao(v, "làm lại từ đầu")
