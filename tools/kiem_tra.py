@@ -194,6 +194,11 @@ def kiem_video_cua_fen(bc: BaoCao, cfg: dict, video: Path) -> None:
     from vietdub.core import PHIEN_BAN
     # mỗi phiên bản một thư mục: bản mới luôn chạy lại từ đầu, không dùng lại kết quả (có thể sai) của bản cũ
     thu_muc = Path(cfg["work_dir"]) / "_kiem_tra" / f"{slugify(video.stem)}_{video.stat().st_size}_{slugify(PHIEN_BAN)}"
+    if (thu_muc / "xong_xuat_can_dich").exists():
+        # lần trước đã chạy XONG video này: kéo thả lại = muốn kiểm tra lại -> chạy lại từ đầu
+        import shutil
+        shutil.rmtree(thu_muc, ignore_errors=True)
+        bc.in_("    (video này đã chạy xong lần trước — chạy lại từ đầu)")
     bc.in_(f"    (dừng giữa chừng rồi chạy lại thì làm tiếp từ chỗ đã lưu: {thu_muc})")
     kq = chay_luot_1(bc, cfg, video, thu_muc, Path(cfg["can_dich_dir"]), "VD9000")
     if kq is None:

@@ -40,7 +40,8 @@ DUOC_PHEP = {
     "loai_bo": {"dang_chep", "cho", "dang_xu_ly", "tam_dung", "loi_thu_lai", "loi_can_xem", "cho_ban_dich"},
     "dua_lai": {"da_loai_bo"},
     "thu_ngay": {"loi_thu_lai"},
-    "lam_lai": {"loi_can_xem"},
+    "lam_lai": {"loi_can_xem", "xong"},
+    "long_tieng_lai": {"xong"},
     "don_dep": {"xong"},
 }
 
@@ -59,7 +60,7 @@ def cau_hinh_dieu_phoi(cfg: dict) -> dict:
 def nut_duoc_bam(v: dict) -> list[str]:
     out = [k for k, tt in DUOC_PHEP.items() if v["trang_thai"] in tt]
     if v.get("da_don"):
-        out = [k for k in out if k != "don_dep"]
+        out = [k for k in out if k not in ("don_dep", "long_tieng_lai")]   # đã dọn tạm: chỉ còn làm lại từ đầu
     return out
 
 
@@ -85,6 +86,7 @@ class BoDieuPhoi(threading.Thread):
         self._bd_on_dinh: dict[str, tuple[tuple, int]] = {}     # file bản dịch -> (chữ ký, số lần quét không đổi)
         self._bd_da_doc: dict[str, tuple] = {}                  # file bản dịch -> chữ ký lúc đã đọc
         self._bd_van_de: dict[str, str] = {}                    # file không nhận ra / hỏng -> lý do
+        self._bd_can_xet: set[int] = set()                      # video cần xét lại bản dịch dù không có file mới
         self.tam: Path = cfg["work_dir"]
         self.ra: Path = cfg["output_dir"]
         self.duoi = {e.lower() for e in ((cfg.get("watch") or {}).get("extensions") or DUOI_VIDEO_MAC_DINH)}
@@ -209,8 +211,8 @@ class BoDieuPhoi(threading.Thread):
                     self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1)
             elif tt == "xong" and v["goc_chua_chuyen"]:
                 try:
-                    fileops.chuyen_vao(p, self.thu_muc_xong, lan=1)
-                    self.kho.cap_nhat(v["id"], goc_chua_chuyen=0, ghi_chu="")
+                    d = fileops.chuyen_vao(p, self.thu_muc_xong, lan=1)
+                    self.kho.cap_nhat(v["id"], goc_chua_chuyen=0, ghi_chu="", ten_trong_da_xu_ly=d.name)
                 except OSError:
                     pass
             elif tt in ("xong", "da_loai_bo"):
@@ -325,15 +327,17 @@ class BoDieuPhoi(threading.Thread):
     def _hoan_tat(self, v: dict) -> None:
         ghi_chu, chua_chuyen = "", 0
         src = self.goc / v["ten_file"]
+        ten_xong = ""
         if src.exists():
             try:
-                fileops.chuyen_vao(src, self.thu_muc_xong, self._lan_thu_file, self._cho_thu_file)
+                ten_xong = fileops.chuyen_vao(src, self.thu_muc_xong, self._lan_thu_file, self._cho_thu_file).name
             except OSError as e:
                 chua_chuyen = 1
                 ghi_chu = ("Đã xong, nhưng chưa chuyển được video gốc sang _da_xu_ly (file đang được mở ở "
                            f"chương trình khác?) — sẽ tự thử lại. Chi tiết: {e}")
         self.kho.cap_nhat(v["id"], trang_thai="xong", pid=None, buoc="", phan_tram=100, loi="",
-                          ghi_chu=ghi_chu, goc_chua_chuyen=chua_chuyen, xong_luc=time.time(), so_lan_thu=0)
+                          ghi_chu=ghi_chu, goc_chua_chuyen=chua_chuyen, xong_luc=time.time(), so_lan_thu=0,
+                          ten_trong_da_xu_ly=ten_xong)
         log.info("Xong: %s", v["ten_file"])
 
     def _dung_tien_trinh(self) -> None:
@@ -364,6 +368,7 @@ class BoDieuPhoi(threading.Thread):
                 self._bd_da_doc.pop(ten, None)
             self._bd_cho_cu = ds_cho
         on_dinh = []
+        dang_chep = False                                             # còn file vừa thả vào, chưa chép xong
         thay = set()
         for p in sorted(self.da_dich.iterdir(), key=lambda p: p.name):
             if not bd.la_file_nhan(p):
@@ -376,13 +381,16 @@ class BoDieuPhoi(threading.Thread):
             cu, n = self._bd_on_dinh.get(p.name, (None, 0))
             n = n + 1 if cu == ky else 0
             self._bd_on_dinh[p.name] = (ky, n)
-            if n >= int(self.dp["so_lan_on_dinh"]) - 1 and self._bd_da_doc.get(p.name) != ky:
-                on_dinh.append((p, ky))
+            if self._bd_da_doc.get(p.name) != ky:
+                if n >= int(self.dp["so_lan_on_dinh"]) - 1:
+                    on_dinh.append((p, ky))
+                else:
+                    dang_chep = True
         for ten in list(self._bd_van_de):
             if not (self.da_dich / ten).exists():
                 self._bd_van_de.pop(ten)
                 thay.add(None)
-        if not on_dinh:
+        if not on_dinh and (not self._bd_can_xet or dang_chep):
             if thay:
                 self._ghi_van_de()
             return
@@ -396,7 +404,10 @@ class BoDieuPhoi(threading.Thread):
             cau_cua[v["id"]] = cau
             uv.append(bd.UngVien(v["id"], ma_phim(v["id"]), v["ten_file"], {int(c["id"]): c.get("zh", "")
                                                                              for c in cau}))
-        doi_video = set()
+        # 'Lồng tiếng lại': chờ mọi file vừa thả vào '2. Da dich' chép xong rồi mới xét (fen thả file sửa rồi bấm nút
+        # ngay — xét sớm thì lồng lại bằng bản dịch cũ, file sửa tới sau bị bỏ lỡ)
+        doi_video = set() if dang_chep else {vid for vid in self._bd_can_xet if vid in cau_cua}
+        self._bd_can_xet -= doi_video
         for p, ky in sorted(on_dinh, key=lambda x: x[1][1]):          # file cũ trước, file mới sau (mới thắng)
             doc = bd.doc_file(p)
             if doc.khoa:
@@ -619,12 +630,55 @@ class BoDieuPhoi(threading.Thread):
     def _lenh_thu_ngay(self, v: dict):
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, thu_lai_luc=None)
 
+    def _dua_goc_ve(self, v: dict) -> None:
+        """Video đã xong: chuyển video gốc từ 'Video gốc\\_da_xu_ly' về 'Video gốc' (để chạy lại)."""
+        dich = self.goc / v["ten_file"]
+        if dich.exists():
+            return                                   # chưa từng chuyển được (file bị khóa lúc xong) — đang ở sẵn
+        src = self.thu_muc_xong / (v.get("ten_trong_da_xu_ly") or v["ten_file"])
+        if not src.exists():
+            raise LoiThaoTac("Không thấy video gốc trong 'Video gốc\\_da_xu_ly' (đã bị xóa hoặc chuyển đi?). Thả lại "
+                             "video vào 'Video gốc' rồi bấm lại.", 409)
+        try:
+            fileops.chuyen_toi(src, dich, self._lan_thu_file, self._cho_thu_file)
+        except OSError as e:
+            raise LoiThaoTac(f"Không đưa được video gốc về 'Video gốc' (đang mở ở chương trình khác?): {e}", 409)
+
+    def _lenh_long_tieng_lai(self, v: dict):
+        """Giữ phần quét chữ / nghe tiếng / bảng câu; làm lại tạo giọng → ghép video. Bản dịch: bản đã có + file mới
+        trong '2. Da dich' (file mới thắng) — để sửa vài câu chỉ cần thả file có các câu đó."""
+        tm = self._thu_muc_cua(v)
+        if not (tm / "xong_xuat_can_dich").exists() or not (tm / "ban_dich_nhan.json").exists():
+            raise LoiThaoTac("Dữ liệu tạm của video này không còn (đã dọn?) — dùng 'Làm lại từ đầu'.", 409)
+        self._dua_goc_ve(v)
+        for b in ("tao_giong", "xep_giong", "tron_am", "phu_de", "ghep"):
+            (tm / f"xong_{b}").unlink(missing_ok=True)   # các câu giọng đã tạo vẫn giữ (đệm từng câu)
+        (tm / "ghep.json").unlink(missing_ok=True)
+        try:
+            bd = json.loads((tm / "ban_dich.json").read_text(encoding="utf-8"))
+            bd["du"] = False
+            fileops.ghi_nguyen_tu(tm / "ban_dich.json", json.dumps(bd, ensure_ascii=False))
+        except (OSError, ValueError):
+            pass
+        for ten in [f.name for f in self.da_dich.iterdir()] if self.da_dich.exists() else []:
+            self._bd_da_doc.pop(ten, None)           # đọc lại mọi file đang có trong '2. Da dich'
+        self._bd_can_xet.add(v["id"])                # xét lại dù không có file mới (dùng bản dịch đã có)
+        self.kho.cap_nhat(v["id"], trang_thai="cho_ban_dich", vi_tri=None, so_lan_thu=0, loi="", buoc="",
+                          phan_tram=0, ten_trong_da_xu_ly="", ghi_chu="Lồng tiếng lại: đang đọc bản dịch (bản đã có "
+                                                                   "+ file mới trong '2. Da dich')...")
+
     def _lenh_lam_lai(self, v: dict):
         self._xoa_tam_hoac_bao(v, "làm lại từ đầu")
+        if v["trang_thai"] == "xong":
+            try:
+                self._dua_goc_ve(v)
+            except LoiThaoTac:
+                self.kho.cap_nhat(v["id"], da_don=1)     # dữ liệu tạm đã xóa: chỉ còn 'Làm lại từ đầu'
+                raise
         self._tra_ban_dich_da_dung(v["id"])          # bản dịch đã dùng trả về '2. Da dich' để tự nhận lại
         self._da_chet.add(v["id"])
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
-                          ghi_chu="", buoc="", phan_tram=0, thu_lai_luc=None)
+                          ghi_chu="", buoc="", phan_tram=0, thu_lai_luc=None, da_don=0, ten_trong_da_xu_ly="")
 
     def _lenh_don_dep(self, v: dict):
         self._xoa_tam_hoac_bao(v, "dọn dữ liệu tạm")

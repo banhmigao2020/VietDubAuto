@@ -49,7 +49,8 @@ INSERT OR IGNORE INTO thong_tin (khoa, gia_tri) VALUES ('phien_ban_csdl', '1');
 """
 
 _COT = {"ten_file", "thu_muc_tam", "trang_thai", "vi_tri", "so_lan_thu", "thu_lai_luc", "buoc", "phan_tram",
-        "loi", "ghi_chu", "pid", "ten_trong_loai_bo", "goc_chua_chuyen", "da_don", "bat_dau_luc", "xong_luc"}
+        "loi", "ghi_chu", "pid", "ten_trong_loai_bo", "goc_chua_chuyen", "da_don", "bat_dau_luc", "xong_luc",
+        "ten_trong_da_xu_ly"}
 
 
 class Kho:
@@ -59,6 +60,9 @@ class Kho:
         con = self._ket_noi()
         try:
             con.executescript(_LUOC_DO)
+            cot = {r[1] for r in con.execute("PRAGMA table_info(video)")}
+            if "ten_trong_da_xu_ly" not in cot:         # thêm cột (08/12, nút Chạy lại) — csdl cũ vẫn mở được
+                con.execute("ALTER TABLE video ADD COLUMN ten_trong_da_xu_ly TEXT NOT NULL DEFAULT ''")
             con.commit()
         finally:
             con.close()
