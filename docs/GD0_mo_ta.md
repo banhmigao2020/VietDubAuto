@@ -1,8 +1,8 @@
 # VietDubAuto — Bản mô tả GĐ0 (bản làm lại)
 
-> **Trạng thái:** BẢN NHÁP — chờ fen duyệt. Chưa có dòng code nào được viết theo bản này.
+> **Trạng thái:** Đã chốt Q1–Q7 (08/12/2026, xem mục 16) — chờ fen xác nhận duyệt toàn bộ để bắt đầu GĐ1.
+> Chưa có dòng code nào được viết theo bản này.
 > **Ngày lập:** 08/12/2026 · **Bản gốc để so sánh:** commit "Bản gốc v15".
-> Mọi chỗ ghi **[CHỜ FEN CHỐT]** là việc cần fen quyết trước khi bắt đầu GĐ1 (tổng hợp ở mục 16).
 
 ---
 
@@ -200,10 +200,11 @@ là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai n
 1. **Rút gọn chữ trước khi tạo giọng** (nhờ AI, kèm con số tiếng cụ thể).
 2. **Mượn khoảng im lặng phía sau**, chừa tối thiểu 0,15 giây trước câu kế tiếp.
 3. **Mượn tối đa 0,2 giây phía trước** nếu chỗ đó im lặng.
-4. **Tăng tốc nhẹ**, tối đa **1,15 lần** [CHỜ FEN CHỐT: 1,15 hay 1,2], giữ nguyên cao độ.
-5. Vẫn không vừa → **không bao giờ chồng tiếng**. Câu bị đánh dấu "CẦN SỬA" kèm gợi ý câu ngắn hơn.
-   Trong video xuất ra, câu đó được xử lý theo [CHỜ FEN CHỐT]:
-   (a) đọc ở tốc độ tối đa và cắt mờ phần đuôi, hoặc (b) bỏ tiếng câu đó, chỉ hiện phụ đề.
+4. **Tăng tốc**, tối đa **1,35 lần** (Q1), giữ nguyên cao độ. Mức tối đa chỉnh được trong Cài đặt.
+5. Vẫn không vừa → **không bao giờ chồng tiếng** (Q2 = a): câu được đọc ở tốc độ tối đa 1,35; phần còn tràn
+   quá "cửa sổ" (tới trước câu sau 0,15 giây) bị **cắt, có giảm dần âm lượng trong 0,15 giây cuối** để không nghe cụt.
+   Câu đó vẫn bị đánh dấu "CẦN SỬA" trong báo cáo, ghi rõ số giây bị cắt, kèm gợi ý câu ngắn hơn
+   (phần bị cắt có thể mất vài chữ cuối — fen sửa chữ rồi bấm "Tạo lại câu này").
 - **Không làm chậm hình** (phá nhịp phim và hộp che phụ đề).
 - **Câu ngắn hơn chỗ trống:** giữ tốc độ tự nhiên, căn đầu câu theo lúc miệng bắt đầu nói. Không kéo chậm giọng.
 
@@ -222,7 +223,11 @@ là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai n
    câu tiếng Trung cũng lặp.
 3. **Tạo giọng rồi nghe lại:** mỗi câu tạo xong → PhoWhisper (bộ nhận dạng tiếng Việt mã nguồn mở của VinAI)
    nghe lại → so với chữ. Thừa, lặp, thiếu từ, hoặc thời lượng bất thường → tạo lại, tối đa 3 lần, chọn bản đúng nhất.
-   Câu vẫn sai sau 3 lần → "CẦN SỬA". [CHỜ FEN CHỐT: bật mặc định — tốn thêm thời gian, sẽ đo thật ở GĐ2]
+   Câu vẫn sai sau 3 lần → "CẦN SỬA".
+   **Mặc định TẮT (Q4).** Fen tự bật/tắt bằng công tắc "Nghe lại kiểm tra giọng" trong Cài đặt; có tác dụng từ
+   video bắt đầu xử lý sau khi bật. Khi tắt: bước 3 bỏ qua (nhanh hơn), các bước 1, 2, 4–7 vẫn chạy — vẫn chặn
+   được lồng 2 lần cùng một câu và chồng tiếng, nhưng **không** bắt được lỗi máy đọc tự lặp/thừa từ trong một câu.
+   Thời gian tốn thêm khi bật sẽ được đo thật ở GĐ2 và ghi cạnh công tắc.
 4. **Cắt khoảng lặng thừa** ở đầu và cuối mỗi câu giọng.
 5. **Xếp lịch đặt giọng:** mỗi câu chỉ được nằm trong "cửa sổ" từ lúc bắt đầu tới trước câu sau 0,15 giây;
    tràn → xử lý theo mục 9.3. Không có ngoại lệ.
@@ -239,7 +244,7 @@ là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai n
 - Model đang cài ở v15 (`llama-3.1-8b-instant`) bị Groq ghi là ngừng từ 16/08/2026 → **bỏ**.
 - Tên model **không gắn chết trong code**: mỗi lần chạy, VietDub hỏi Groq danh sách model còn sống, chọn theo
   thứ tự ưu tiên trong cấu hình.
-- Trước GĐ2: thử 2 model trên 50 câu thật của fen, fen nghe/đọc rồi chọn. [CHỜ FEN CHỐT]
+- Trước GĐ2: thử 2 model trên 50 câu thật của fen, fen đọc rồi chọn (Q6 = có).
 
 ### 11.2 Lượt 1 — Hồ sơ phim (mỗi phim một lần)
 - AI đọc toàn bộ lời Trung → lập hồ sơ: thể loại · thời đại **kèm bằng chứng** (không đủ bằng chứng thì ghi
@@ -250,7 +255,8 @@ là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai n
 - Xuất `TenPhim.ho_so.xlsx` (4 sheet: TONG_QUAN, NHAN_VAT, XUNG_HO, THUAT_NGU) vào `Video thành phẩm`.
   Fen sửa rồi đặt vào `Video gốc\kich_ban\` → lần sau dùng bản của fen. **Bản fen sửa luôn thắng AI.**
 - File `TenPhim.boi_canh.txt` của bản cũ vẫn dùng được (ghi chú tự do, ví dụ "Thời Tống").
-- [CHỜ FEN CHỐT] Lập hồ sơ xong: (a) dịch luôn (tự động hoàn toàn), hay (b) dừng chờ fen duyệt hồ sơ rồi mới dịch.
+- Lập hồ sơ xong → **dịch luôn** (Q3 = a, tự động hoàn toàn). Fen sửa hồ sơ sau, đặt vào `kich_ban` rồi bấm
+  "Dịch lại theo hồ sơ mới" → chỉ dịch lại và lồng lại những câu bị ảnh hưởng.
 
 ### 11.3 Lượt 2 — Dịch theo lô 20–30 câu
 - Mỗi lần gửi = **phần cố định** (quy tắc + hồ sơ phim, giữ nguyên từng chữ để Groq lưu đệm — phần lưu đệm
@@ -335,7 +341,7 @@ Prompt 2 cũng dùng được với công cụ dịch bên ngoài (cách A, mụ
   "Tạo lại câu này"), tải Excel lời thoại / hồ sơ phim.
 - **Nhật ký chung:** như bản cũ.
 - **Cài đặt:** API key (chỉ hiện `gsk_••••1234`) + nút **"Thử key"** · chọn model từ danh sách Groq trả về ·
-  hiệu chuẩn giọng · tốc độ tối đa · bật/tắt nghe lại giọng · cổng mạng.
+  hiệu chuẩn giọng · tốc độ tối đa (mặc định 1,35) · công tắc "Nghe lại kiểm tra giọng" (mặc định tắt) · cổng mạng.
 - **Dọn dẹp:** như bản cũ.
 
 ## 13. Kiểm thử
@@ -357,8 +363,9 @@ Dùng video mẫu 10 giây đi kèm + chế độ dịch giả + giọng giả. 
 | S10 | Lỗi tạm thời giả lập 3 lần | Thử lại 3 lần đúng khoảng cách rồi "Lỗi — cần xem" |
 | S11 | File đang bị khóa khi di chuyển | Chờ và thử lại, không văng lỗi |
 | S12 | Nhập Excel ngoài (đúng / sai từng kiểu) | Kiểm tra báo đúng từng dòng lỗi |
-| S13 | Câu dài hơn chỗ trống | Không có đoạn chồng tiếng nào trong rãnh giọng |
-| S14 | Giọng giả cố tình đọc lặp từ | Bị phát hiện và tạo lại |
+| S13 | Câu dài hơn chỗ trống | Không có đoạn chồng tiếng nào trong rãnh giọng; câu bị cắt có giảm dần âm lượng và nằm trong báo cáo "CẦN SỬA" |
+| S14 | Giọng giả cố tình đọc lặp từ, công tắc nghe lại BẬT | Bị phát hiện và tạo lại |
+| S14b | Như S14, công tắc TẮT | Không chạy bước nghe lại; video vẫn xuất bình thường |
 | S15 | Lưu key giữa chừng | Lô dịch kế tiếp dùng key mới |
 | S16 | Đường dẫn có dấu tiếng Việt và khoảng trắng | Chạy bình thường |
 
@@ -386,14 +393,14 @@ giọng mẫu, mô hình OCR/ASR/TTS, chạy thử video mẫu 10 giây) + số 
 
 Mỗi GĐ: xong → fen kiểm trên máy → mới qua GĐ sau.
 
-## 16. Việc chờ fen chốt
+## 16. Các điểm đã chốt (08/12/2026)
 
-| # | Câu hỏi | Tui đề xuất |
+| # | Câu hỏi | Fen chốt |
 |---|---|---|
-| Q1 | Tăng tốc giọng tối đa: 1,15 hay 1,2 lần? | 1,15 (tự nhiên hơn) |
-| Q2 | Câu vẫn không vừa sau mọi bước: (a) đọc tốc độ tối đa + cắt mờ đuôi, (b) bỏ tiếng chỉ hiện phụ đề | (b) — không mất phụ đề, không nghe cụt |
-| Q3 | Hồ sơ phim lập xong: (a) dịch luôn, (b) dừng chờ fen duyệt | (a) — giữ đúng tinh thần tự động; fen sửa hồ sơ sau rồi chỉ dịch lại |
-| Q4 | Bật "nghe lại giọng" (PhoWhisper) mặc định? | Bật — đây là cách chặn lỗi "được được" |
-| Q5 | Phụ đề hiện theo TIENG_VIET đầy đủ hay theo LOI_DOC (bản đọc rút gọn)? | TIENG_VIET đầy đủ |
-| Q6 | Thử 2 model Groq trên 50 câu thật trước GĐ2? | Có |
-| Q7 | Một giọng cho mọi nhân vật (như hiện tại); nhiều giọng theo nhân vật để sau GĐ4? | Để sau GĐ4 |
+| Q1 | Tăng tốc giọng tối đa | **1,35 lần** (chỉnh được trong Cài đặt) |
+| Q2 | Câu vẫn không vừa sau mọi bước | **(a)** đọc ở tốc độ tối đa + cắt đuôi có giảm dần âm lượng, ghi "CẦN SỬA" |
+| Q3 | Hồ sơ phim lập xong | **(a)** dịch luôn |
+| Q4 | Nghe lại giọng (PhoWhisper) | **Mặc định tắt**, fen tự bật bằng công tắc trong Cài đặt |
+| Q5 | Phụ đề hiện bản nào | **TIENG_VIET đầy đủ** |
+| Q6 | Thử 2 model Groq trên 50 câu thật trước GĐ2 | **Có** |
+| Q7 | Nhiều giọng theo nhân vật | **Để sau GĐ4** |
