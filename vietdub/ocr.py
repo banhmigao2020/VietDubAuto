@@ -121,8 +121,16 @@ def _xep_thu_tu(keep: list[tuple]) -> list[tuple]:
     """Xếp các mảnh chữ: trên xuống theo DÒNG, trong một dòng thì trái sang phải.
     (Bản cũ xếp theo mép trên của từng mảnh -> hai mảnh cùng dòng lệch nhau 1-2 điểm ảnh bị đảo thứ tự,
     vd '臣有要事报。陛下，'.)"""
+    out = []
+    for d in _gom_dong(keep):
+        out += d
+    return out
+
+
+def _gom_dong(keep: list[tuple]) -> list[list[tuple]]:
+    """Gom các mảnh chữ thành từng DÒNG (trên xuống), mỗi dòng xếp trái sang phải."""
     dong: list[list[tuple]] = []
-    for k in sorted(keep):                       # k = (y0, x0, x1, y1, text)
+    for k in sorted(keep):                       # k = (y0, x0, x1, y1, text, ...)
         for d in dong:
             y0, y1 = min(m[0] for m in d), max(m[3] for m in d)
             chong = min(y1, k[3]) - max(y0, k[0])
@@ -131,10 +139,7 @@ def _xep_thu_tu(keep: list[tuple]) -> list[tuple]:
                 break
         else:
             dong.append([k])
-    out = []
-    for d in sorted(dong, key=lambda d: min(m[0] for m in d)):
-        out += sorted(d, key=lambda m: m[1])
-    return out
+    return [sorted(d, key=lambda m: m[1]) for d in sorted(dong, key=lambda d: min(m[0] for m in d))]
 
 
 def _them_vien(frame: np.ndarray, H: int, oc: dict) -> tuple[np.ndarray, int]:
@@ -150,8 +155,9 @@ def _them_vien(frame: np.ndarray, H: int, oc: dict) -> tuple[np.ndarray, int]:
 def _frame_text(engine: OcrEngine, frame: np.ndarray, off: tuple[int, int], W: int, H: int, oc: dict,
                 pad: int = 0):
     """OCR một khung đã cắt (đã thêm viền `pad`); lọc watermark lệch tâm, chữ quá nhỏ/to, độ tin cậy thấp.
-    Trả (text, bbox, vung) hoặc None. vung = các ô chữ (x0, y0, x1, y1) tính theo điểm ảnh của khung đã thêm viền,
-    xếp đúng thứ tự đọc — để khung sau chỉ cần đọc lại đúng các ô đó."""
+    Trả (text, bbox, vung, dong) hoặc None. vung = các ô chữ (x0, y0, x1, y1) tính theo điểm ảnh của khung đã thêm
+    viền, xếp đúng thứ tự đọc — để khung sau chỉ cần đọc lại đúng các ô đó. dong = từng dòng chữ
+    (y0, y1, x0, x1, chữ) theo tỉ lệ khung hình — để tách dòng tiêu đề khỏi phụ đề (xem _chia_cau)."""
     keep = []
     off = (off[0] - pad, off[1] - pad)
     for box, text, score in engine.run(frame):
@@ -172,11 +178,14 @@ def _frame_text(engine: OcrEngine, frame: np.ndarray, off: tuple[int, int], W: i
         keep.append((y0, x0, x1, y1, text, o))
     if not keep:
         return None
-    keep = _xep_thu_tu(keep)
+    cac_dong = _gom_dong(keep)
+    keep = [k for d in cac_dong for k in d]
     text = "".join(k[4] for k in keep)
     bx0, bx1 = min(k[1] for k in keep), max(k[2] for k in keep)
     by0, by1 = min(k[0] for k in keep), max(k[3] for k in keep)
-    return text, (bx0, by0, bx1 - bx0, by1 - by0), [k[5] for k in keep]
+    dong = [(min(k[0] for k in d), max(k[3] for k in d), min(k[1] for k in d), max(k[2] for k in d),
+             "".join(k[4] for k in d)) for d in cac_dong]
+    return text, (bx0, by0, bx1 - bx0, by1 - by0), [k[5] for k in keep], dong
 
 
 def _doc_lai(engine: OcrEngine, frame: np.ndarray, vung: list[tuple[int, int, int, int]], oc: dict) -> str | None:
@@ -193,6 +202,123 @@ def _doc_lai(engine: OcrEngine, frame: np.ndarray, vung: list[tuple[int, int, in
     if not kq or any(sc < oc["min_score"] or not t.strip() for t, sc in kq):
         return None
     return "".join(t for t, _ in kq)
+
+
+def _so_o_chu(text: str) -> float:
+    """Số "ô chữ" của một dòng: chữ Hán / dấu toàn khổ = 1 ô, chữ Latin / số = nửa ô. Độ rộng dòng chia cho số ô
+    = cỡ chữ — đo ổn định hơn nhiều so với chiều cao hộp chữ (chữ Hán gần như vuông)."""
+    n = sum(1.0 if (_CJK.search(c) or "\uff00" <= c <= "\uffef" or "\u3000" <= c <= "\u303f") else 0.5
+            for c in text if not c.isspace())
+    return max(1.0, n)
+
+
+def _chia_cau(khung_kq: list[tuple[float, list | None]], fps: float, oc: dict, giu_cuoi: bool, moc_cuoi: float,
+              thong_ke: dict | None = None) -> list[OcrSeg]:
+    """Từ chữ đọc được ở từng khung -> các câu phụ đề (bắt đầu, kết thúc, chữ, hộp chữ).
+
+    Mỗi DÒNG chữ được theo dõi riêng theo vị trí dọc ("làn"). Làn đổi câu nhiều nhất = làn phụ đề.
+    Dòng ở làn khác:
+    - cùng cỡ chữ và hiện / tắt cùng lúc với một câu phụ đề -> phụ đề dài xuống 2 dòng: GỘP vào câu đó;
+    - cùng cỡ chữ, không có câu phụ đề nào đang hiện -> phụ đề đặt chỗ khác: GIỮ thành câu riêng;
+    - khác cỡ chữ (lệch > 15%), hoặc hiện / tắt lệch với phụ đề -> chữ trên hình (tiêu đề...): BỎ (fen chốt 08/12,
+      phương án c). Tắt bằng ocr.bo_chu_ngoai_phu_de: false.
+    (Bản trước gộp mọi dòng trong vùng quét -> '王总在东山准备做团购' + '那是也不看看是谁的儿子' dính thành một câu.)"""
+    tach = bool(oc.get("bo_chu_ngoai_phu_de", True))
+    lan: list[dict] = []                                  # {"y": tâm dọc, "h": cao, "n": số khung có chữ}
+
+    def lan_cua(d: tuple) -> int:
+        yc, h = (d[0] + d[1]) / 2, d[1] - d[0]
+        if not tach:
+            return 0
+        for i, l in enumerate(lan):
+            if abs(yc - l["y"]) < 0.6 * max(h, l["h"]):
+                l["y"] = 0.8 * l["y"] + 0.2 * yc
+                return i
+        lan.append({"y": yc, "h": h, "n": 0})
+        return len(lan) - 1
+
+    # 1) từng khung: gom dòng theo làn
+    theo_khung: list[tuple[float, dict[int, tuple]]] = []
+    for t, dong in khung_kq:
+        cac: dict[int, list] = {}
+        for d in dong or []:
+            cac.setdefault(lan_cua(d), []).append(d)
+        gop = {}
+        for i, ds in cac.items():
+            ds.sort(key=lambda d: d[0])
+            gop[i] = (min(d[0] for d in ds), max(d[1] for d in ds), min(d[2] for d in ds), max(d[3] for d in ds),
+                      "".join(d[4] for d in ds))
+            if lan:
+                lan[i]["n"] += 1
+        theo_khung.append((t, gop))
+
+    # 2) từng làn: chia câu như bản cũ (chữ giống nhau liền nhau = một câu; trống quá merge_gap thì đóng câu)
+    cau_lan: list[dict] = []
+    for i in range(max(1, len(lan))):
+        cur = None
+        for t, gop in theo_khung:
+            d = gop.get(i)
+            if d:
+                same = cur is not None and difflib.SequenceMatcher(
+                    None, _norm(d[4]), _norm(cur["texts"][-1])).ratio() >= oc["similarity"]
+                if same:
+                    cur["end"] = t + 1 / fps
+                    cur["texts"].append(d[4])
+                    cur["dong"].append(d)
+                else:
+                    if cur:
+                        cau_lan.append(cur)
+                    cur = {"lan": i, "start": t, "end": t + 1 / fps, "texts": [d[4]], "dong": [d]}
+            elif cur is not None and t - cur["end"] >= oc["merge_gap"]:
+                cau_lan.append(cur)
+                cur = None
+        if cur:
+            cur["cuoi"] = giu_cuoi and cur["end"] >= moc_cuoi - 1.5 / fps
+            cau_lan.append(cur)
+    cau_lan = [c for c in cau_lan if c["end"] - c["start"] >= oc["min_duration"] or c.get("cuoi")]
+    for c in cau_lan:
+        c["text"] = Counter(c["texts"]).most_common(1)[0][0]
+        c["co"] = float(np.median([(d[3] - d[2]) / _so_o_chu(d[4]) for d in c["dong"]]))
+        c["y"] = float(np.median([(d[0] + d[1]) / 2 for d in c["dong"]]))
+        c["hop"] = (float(np.median([d[2] for d in c["dong"]])), float(np.median([d[0] for d in c["dong"]])),
+                    float(np.median([d[3] for d in c["dong"]])), float(np.median([d[1] for d in c["dong"]])))
+
+    # 3) làn phụ đề + gộp / giữ / bỏ các dòng ở làn khác
+    # Làn phụ đề = làn ĐỔI CÂU nhiều nhất (phụ đề đổi liên tục; tiêu đề / chữ trên hình nằm lâu, ít đổi).
+    # Chọn theo số khung có chữ thì một dòng tiêu đề nằm suốt sẽ bị chọn nhầm.
+    so_cau = {i: sum(1 for c in cau_lan if c["lan"] == i) for i in range(len(lan))}
+    chinh = max(range(len(lan)), key=lambda i: (so_cau[i], lan[i]["n"])) if lan else 0
+    cau_chinh = [c for c in cau_lan if c["lan"] == chinh]
+    co_chinh = float(np.median([c["co"] for c in cau_chinh])) if cau_chinh else 0.0
+    sai = max(0.5, 2.0 / fps)
+    nhom = [[c] for c in cau_chinh]
+    bo = []
+    for c in cau_lan:
+        if c["lan"] == chinh:
+            continue
+        cung_co = co_chinh > 0 and abs(c["co"] - co_chinh) <= 0.15 * co_chinh
+        chong = [g for g in nhom if min(g[0]["end"], c["end"]) - max(g[0]["start"], c["start"]) > 0]
+        khop = [g for g in chong if abs(g[0]["start"] - c["start"]) <= sai and abs(g[0]["end"] - c["end"]) <= sai]
+        if cung_co and khop:
+            khop[0].append(c)
+        elif cung_co and not chong:
+            nhom.append([c])
+        else:
+            bo.append(c)
+    if thong_ke is not None:
+        thong_ke["so_dong_bo"] = len(bo)
+        thong_ke["vi_du_bo"] = [f"{c['start']:.1f}s {c['text']}" for c in bo[:5]]
+    out = []
+    for g in nhom:
+        g.sort(key=lambda c: c["y"])
+        x0 = min(c["hop"][0] for c in g)
+        y0 = min(c["hop"][1] for c in g)
+        x1 = max(c["hop"][2] for c in g)
+        y1 = max(c["hop"][3] for c in g)
+        out.append(OcrSeg(g[0]["start"], max(c["end"] for c in g), "".join(c["text"] for c in g),
+                          (x0, y0, x1 - x0, y1 - y0)))
+    out.sort(key=lambda s: (s.start, s.end))
+    return out
 
 
 def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], None] | None = None,
@@ -212,8 +338,7 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
     total = max(1, int(dai * fps))
     ms = int(oc["mask_scale"])
 
-    segs: list[OcrSeg] = []
-    cur: dict | None = None
+    khung_kq: list[tuple[float, list | None]] = []      # (thời điểm, các dòng chữ) của từng khung
     prev_mask = None
     prev_res = None
     have_prev = False
@@ -221,16 +346,6 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
     n_doc_lai = 0
     doc_lai = bool(oc.get("doc_lai_tai_cho", True))
     log_p = make_progress_logger(log, "Quét chữ", "khung")
-
-    def close(c, cuoi: bool = False):
-        if not c:
-            return
-        dur = c["end"] - c["start"]
-        if dur < oc["min_duration"] and not cuoi:
-            return
-        text = Counter(c["texts"]).most_common(1)[0][0]
-        bb = np.median(np.array(c["boxes"]), axis=0)
-        segs.append(OcrSeg(c["start"], c["end"], text, tuple(float(v) for v in bb)))
 
     n_khung = 0
     for i, frame in _read_frames(cfg["ffmpeg"]["ffmpeg"], src, fps, cx, cy, cw, ch, bat_dau, do_dai):
@@ -264,31 +379,22 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
                     res = _frame_text(engine, khung, (cx, cy), W, H, oc, pad)
                     n_ocr += 1
                     prev_mask, prev_res, have_prev = mask, res, True
-        if res:
-            text, bbox = res[0], res[1]
-            same = cur is not None and difflib.SequenceMatcher(
-                None, _norm(text), _norm(cur["texts"][-1])).ratio() >= oc["similarity"]
-            if same:
-                cur["end"] = t + 1 / fps
-                cur["texts"].append(text)
-                cur["boxes"].append(bbox)
-            else:
-                close(cur)
-                cur = {"start": t, "end": t + 1 / fps, "texts": [text], "boxes": [bbox]}
-        elif cur is not None and t - cur["end"] >= oc["merge_gap"]:
-            close(cur)
-            cur = None
+        khung_kq.append((t, res[3] if res else None))
         if i % 20 == 0:
             if progress:
                 progress(min(99, int(i / total * 100)))
             log_p(i, total)
-    close(cur, cuoi=giu_cuoi and cur is not None and cur["end"] >= bat_dau + dai - 1.5 / fps)
+    tk_chia: dict = {}
+    segs = _chia_cau(khung_kq, fps, oc, giu_cuoi, bat_dau + dai, tk_chia)
     log.info("OCR: %d đoạn chữ, %d lần tìm chữ, %d lần đọc lại tại chỗ, trên %d khung", len(segs), n_ocr,
              n_doc_lai, n_khung)
     if thong_ke is not None:
         thong_ke["so_khung"] = thong_ke.get("so_khung", 0) + n_khung
         thong_ke["so_lan_ocr"] = thong_ke.get("so_lan_ocr", 0) + n_ocr
         thong_ke["so_lan_doc_lai"] = thong_ke.get("so_lan_doc_lai", 0) + n_doc_lai
+        thong_ke["so_dong_bo"] = thong_ke.get("so_dong_bo", 0) + tk_chia.get("so_dong_bo", 0)
+        if tk_chia.get("vi_du_bo"):
+            thong_ke["vi_du_bo"] = (thong_ke.get("vi_du_bo", []) + tk_chia["vi_du_bo"])[:10]
     return segs
 
 

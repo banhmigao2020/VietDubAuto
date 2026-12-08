@@ -43,6 +43,8 @@ MO_TA = {
     "L13": "FunASR nghe ra 0 câu: tự thử faster-whisper, ghi chẩn đoán",
     "L14": "Cả hai bộ nghe tiếng ra 0 câu: đi tiếp nhưng ghi CẢNH BÁO",
     "L15": "Chưa cài bộ nghe tiếng: 'Lỗi — cần xem', chỉ cách cài",
+    "L16": "Dòng tiêu đề chữ to ngay trên phụ đề (như phim của fen): bỏ tiêu đề, phụ đề 2 dòng vẫn gộp",
+    "L17": "Chia câu: chữ trên hình lệch giờ thì bỏ, phụ đề đặt chỗ khác thì giữ",
     "P1": "File đang chép thì chưa xử lý",
     "P2": "Bấm nút khi trạng thái đã đổi: không làm gì",
     "P3": "Nút Thử ngay",

@@ -5,6 +5,7 @@ trong kho, fen không cần chạy file này.
 
 Chạy:  python tools/tao_video_mau.py [đường_dẫn_font.ttc]
        python tools/tao_video_mau.py --nen-dong [đường_dẫn_font.ttc]   (video nền chuyển động, không tiếng)
+       python tools/tao_video_mau.py --tieu-de [đường_dẫn_font.ttc]    (dòng tiêu đề trên phụ đề, không tiếng)
 """
 from __future__ import annotations
 
@@ -90,11 +91,59 @@ def tao_nen_dong(font: ImageFont.FreeTypeFont) -> None:
     print(RA_NEN_DONG, RA_NEN_DONG.stat().st_size, "byte")
 
 
+# Video thứ ba: dòng TIÊU ĐỀ (chữ to, vàng) nằm ngay trên phụ đề, hiện cùng lúc với câu 1 (như phim của fen,
+# 08/12) + một phụ đề dài xuống 2 dòng. Đúng: bỏ tiêu đề, gộp 2 dòng phụ đề thành 1 câu.
+RA_TIEU_DE = GOC / "mau" / "video_mau_tieu_de.mp4"
+TIEU_DE = (0.0, 3.0, "王总在东山准备做团购")
+CAU_TIEU_DE = [
+    (0.0, 3.0, ["那是也不看看是谁的儿子"]),
+    (3.3, 5.5, ["爹您先别骄傲"]),
+    (6.0, 9.5, ["今日能不能活着回来", "还不一定呢"]),
+]
+
+
+def tao_tieu_de(font: ImageFont.FreeTypeFont) -> None:
+    to = font.font_variant(size=60)
+    with tempfile.TemporaryDirectory() as t:
+        tm = Path(t)
+        moc = sorted({0.0, 10.0, TIEU_DE[0], TIEU_DE[1]} | {x for a, b, _ in CAU_TIEU_DE for x in (a, b)})
+        ds = []
+        for k in range(len(moc) - 1):
+            t0, t1 = moc[k], moc[k + 1]
+            im = _khung(font, None)
+            d = ImageDraw.Draw(im)
+            if TIEU_DE[0] <= t0 < TIEU_DE[1]:
+                rong = d.textlength(TIEU_DE[2], font=to)
+                d.text(((W - rong) / 2, 520), TIEU_DE[2], font=to, fill=(255, 220, 40), stroke_width=3,
+                       stroke_fill=(90, 20, 0))
+            for a, b, dong in CAU_TIEU_DE:
+                if a <= t0 < b:
+                    for j, chu in enumerate(dong):
+                        y = 600 - 58 * (len(dong) - 1 - j)
+                        rong = d.textlength(chu, font=font)
+                        d.text(((W - rong) / 2, y), chu, font=font, fill=(255, 255, 255), stroke_width=3,
+                               stroke_fill=(0, 0, 0))
+            p = tm / f"k{k}.png"
+            im.save(p)
+            ds.append(f"file '{p}'\nduration {t1 - t0:.3f}")
+        ds.append(f"file '{tm / f'k{len(moc) - 2}.png'}'")
+        (tm / "hinh.txt").write_text("\n".join(ds), encoding="utf-8")
+        _chay("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(tm / "hinh.txt"), "-r", str(FPS),
+              "-c:v", "libx264", "-preset", "slow", "-crf", "30", "-pix_fmt", "yuv420p", "-t", "10",
+              "-movflags", "+faststart", str(RA_TIEU_DE))
+    RA_TIEU_DE.with_suffix(".json").write_text(json.dumps(
+        [{"bat_dau": a, "ket_thuc": b, "tieng_trung": "".join(c)} for a, b, c in CAU_TIEU_DE], ensure_ascii=False,
+        indent=1), encoding="utf-8")
+    print(RA_TIEU_DE, RA_TIEU_DE.stat().st_size, "byte")
+
+
 def main() -> None:
-    font_p = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    font_p = next((a for a in sys.argv[1:] if not a.startswith("--")),
+                  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+    if "--tieu-de" in sys.argv:
+        tao_tieu_de(ImageFont.truetype(font_p, 46))
+        return
     if "--nen-dong" in sys.argv:
-        font_p = next((a for a in sys.argv[1:] if not a.startswith("--")),
-                      "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
         tao_nen_dong(ImageFont.truetype(font_p, 46))
         return
     font = ImageFont.truetype(font_p, 46)

@@ -28,8 +28,8 @@ Giong mau/**
 *.mp3
 *.m4a
 *.flac
-# ...trừ video mẫu 10 giây dùng cho KIEM_TRA.bat và test (do tools/tao_video_mau.py tạo, không phải phim thật)
-!mau/video_mau_10s.mp4
+# ...trừ các video mẫu ngắn dùng cho KIEM_TRA.bat và test (do tools/tao_video_mau.py tạo, không phải phim thật)
+!mau/*.mp4
 
 # Bí mật: API key, mật khẩu
 bi_mat.yaml

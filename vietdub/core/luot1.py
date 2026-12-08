@@ -207,8 +207,12 @@ class Luot1:
         engine_gh = engine.gioi_han or "mặc định"
         del engine
         gc.collect()
+        bo = ""
+        if tk.get("so_dong_bo"):
+            bo = f"; bỏ {tk['so_dong_bo']} dòng chữ ngoài phụ đề (vd: {' | '.join(tk.get('vi_du_bo', [])[:3])})"
         return (f"{len(segs)} câu chữ; {tk.get('so_khung', 0)} khung: tìm chữ {tk.get('so_lan_ocr', 0)} lần, "
-                f"đọc lại tại chỗ {tk.get('so_lan_doc_lai', 0)} lần ({so_doan} đoạn, giới hạn tìm chữ {engine_gh})")
+                f"đọc lại tại chỗ {tk.get('so_lan_doc_lai', 0)} lần ({so_doan} đoạn, giới hạn tìm chữ {engine_gh})"
+                + bo)
 
     # ---------------- 3. nghe tiếng ----------------
     def _tach_am(self) -> Path:

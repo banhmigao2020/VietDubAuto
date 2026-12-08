@@ -22,7 +22,8 @@ DEFAULTS = {
             "similarity": 0.7, "min_h_ratio": 0.02, "max_h_ratio": 0.14,
             "dem_vien": 0.03,              # viền thêm quanh vùng cắt (tỉ lệ chiều cao khung), 0 = như bản cũ
             "gioi_han_tim_chu": 960,       # cạnh dài nhất của ảnh khi tìm chữ; 0 = như bản cũ (chậm ~8 lần)
-            "doc_lai_tai_cho": True},      # chữ chưa đổi thì chỉ đọc lại tại chỗ cũ, không tìm chữ lại
+            "doc_lai_tai_cho": True,       # chữ chưa đổi thì chỉ đọc lại tại chỗ cũ, không tìm chữ lại
+            "bo_chu_ngoai_phu_de": True},  # bỏ dòng chữ khác cỡ / lệch giờ với phụ đề (tiêu đề...) — fen chốt "c"
     "match": {"overlap_tol": 1.5},
     "translate": {
         "enabled": True,

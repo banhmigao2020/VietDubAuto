@@ -54,6 +54,45 @@ def test_L12_doi_cau_cung_cho_van_nhan_ra():
     assert len(segs) == 6 and _dung(segs, NEN_DONG) == 6
 
 
+# ============================== L16, L17: tách dòng tiêu đề khỏi phụ đề ==============================
+TIEU_DE = GOC_REPO / "mau" / "video_mau_tieu_de.mp4"
+
+
+def test_L16_bo_dong_tieu_de_gop_phu_de_2_dong():
+    """Như phim của fen (08/12): dòng tiêu đề chữ to nằm ngay trên phụ đề, hiện/tắt CÙNG LÚC với câu 1.
+    Fen chốt phương án c: bỏ tiêu đề. Phụ đề dài xuống 2 dòng vẫn phải gộp thành 1 câu."""
+    segs, tk = _quet(TIEU_DE)
+    assert [s.text for s in segs] == ["那是也不看看是谁的儿子", "爹您先别骄傲", "今日能不能活着回来还不一定呢"], \
+        [s.text for s in segs]
+    assert tk["so_dong_bo"] == 1 and "王总在东山准备做团购" in tk["vi_du_bo"][0]
+    # hộp che của câu 1 chỉ bao dòng phụ đề, không bao dòng tiêu đề (tiêu đề giữ nguyên chữ Trung)
+    assert segs[0].bbox[1] > 0.84, segs[0].bbox
+    gom, _ = _quet(TIEU_DE, bo_chu_ngoai_phu_de=False)       # tắt được, quay về cách cũ
+    assert gom[0].text == "王总在东山准备做团购那是也不看看是谁的儿子"
+
+
+def test_L17_chia_cau_cac_truong_hop_khac():
+    from vietdub.config import DEFAULTS
+    from vietdub.ocr import _chia_cau
+    oc = DEFAULTS["ocr"]
+    pd = lambda chu: (0.86, 0.92, 0.5 - 0.018 * len(chu), 0.5 + 0.018 * len(chu), chu)       # phụ đề, cỡ thường
+    tren = lambda chu: (0.74, 0.80, 0.5 - 0.018 * len(chu), 0.5 + 0.018 * len(chu), chu)     # dòng trên, cùng cỡ
+    cau = [(1, 2.5, "第一句"), (3, 4.5, "第二句话"), (5, 6.5, "第三句"), (7, 7.8, "第四句话呢")]
+    khung = []
+    for k in range(48):                                           # 12 giây, 4 khung/giây
+        t, dong = k / 4, []
+        if 0 <= t < 8:
+            dong.append(tren("片头字幕一直在"))                     # chữ trên hình nằm suốt 8 giây, lệch giờ phụ đề
+        dong += [pd(c) for a, b, c in cau if a <= t < b]
+        if 9 <= t < 11:
+            dong.append(tren("换个位置的字幕"))                     # cùng cỡ, chỗ khác, không có phụ đề nào: giữ
+        khung.append((t, dong or None))
+    tk: dict = {}
+    out = _chia_cau(khung, 4.0, oc, False, 12.0, tk)
+    assert [s.text for s in out] == [c for _, _, c in cau] + ["换个位置的字幕"], [s.text for s in out]
+    assert tk["so_dong_bo"] == 1
+
+
 # ============================== L13–L15: nghe tiếng ==============================
 def _luot1(tmp_path, monkeypatch, funasr, whisper):
     import yaml

@@ -509,4 +509,5 @@ Mỗi GĐ: xong → fen kiểm trên máy → mới qua GĐ sau.
 | D2 | Hai thư mục `1. Can dich` / `2. Da dich`? | **Ok** |
 | D3 | Công cụ dịch ngoài | **ChatGPT, Claude** |
 | D4 | Nhánh `gd2-1c-chuyen-huong` (tự chuyển model khi quá tải) | **Giữ nguyên**, để phát triển tiếp |
+| D5 | *(08/12 tối)* Dòng chữ trên hình ngoài phụ đề (tiêu đề chữ to ngay trên phụ đề)? | **c — bỏ qua**: không dịch, không che, không lồng tiếng |
 | Q3, Q6 | (Hồ sơ phim dịch luôn; thử model Groq) | Không còn áp dụng cho quy trình chính — đi cùng mục 11 |
