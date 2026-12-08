@@ -7,7 +7,8 @@ Mã thoát: 0 = xong · 2 = lỗi tạm thời (sẽ tự thử lại) · 3 = l�
 5 = xong lượt 1, chờ bản dịch.
 
 che_do="gia": ĐƯỜNG ỐNG GIẢ để kiểm thử hàng chờ / nút bấm / thử lại (GĐ1).
-che_do="that": lượt 1 thật (luot1.py) — quét chữ, nghe tiếng, xuất file cần dịch. Lượt 2 (lồng tiếng) ở phần 2.4.
+che_do="that": lượt 1 (luot1.py — quét chữ, nghe tiếng, xuất file cần dịch); đã nhận đủ bản dịch thì chạy tiếp
+lượt 2 (luot2.py — tạo giọng, xếp lịch, trộn âm, phụ đề, ghép video).
 """
 from __future__ import annotations
 
@@ -189,12 +190,18 @@ def main(argv: list[str] | None = None) -> int:
             ghi_nguyen_tu(ket_qua, json.dumps({"ok": True}))
             print(f"[{time.strftime('%H:%M:%S')}] Xong", flush=True)
             return MA_XONG
-        kq = Luot1(video, thu_muc, cfg, a.ma_phim, cfg["can_dich_dir"], bao_tien_do=td.dat,
-                   ghi_log=lambda d: _ghi_nhat_ky_chay(thu_muc, d),
-                   in_ra=lambda d: print(d, flush=True)).chay()
-        ghi_nguyen_tu(ket_qua, json.dumps({"ok": True, "cho_dich": True, **kq}, ensure_ascii=False))
-        print(f"[{time.strftime('%H:%M:%S')}] Xong lượt 1 — chờ bản dịch", flush=True)
-        return MA_CHO_DICH
+        chung = dict(bao_tien_do=td.dat, ghi_log=lambda d: _ghi_nhat_ky_chay(thu_muc, d),
+                     in_ra=lambda d: print(d, flush=True))
+        kq = Luot1(video, thu_muc, cfg, a.ma_phim, cfg["can_dich_dir"], **chung).chay()
+        from .luot2 import Luot2, ban_dich_du
+        if not ban_dich_du(thu_muc):
+            ghi_nguyen_tu(ket_qua, json.dumps({"ok": True, "cho_dich": True, **kq}, ensure_ascii=False))
+            print(f"[{time.strftime('%H:%M:%S')}] Xong lượt 1 — chờ bản dịch", flush=True)
+            return MA_CHO_DICH
+        kq = Luot2(video, thu_muc, cfg, a.ma_phim, cfg["can_dich_dir"], **chung).chay()
+        ghi_nguyen_tu(ket_qua, json.dumps({"ok": True, **kq}, ensure_ascii=False))
+        print(f"[{time.strftime('%H:%M:%S')}] Xong lượt 2 — {kq.get('thanh_pham', '')}", flush=True)
+        return MA_XONG
     except LoiCanXem as e:
         ghi_nguyen_tu(ket_qua, json.dumps({"ok": False, "loi": str(e)}, ensure_ascii=False))
         print(f"LỖI CẦN XEM: {e}", flush=True)

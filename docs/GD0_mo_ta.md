@@ -196,6 +196,12 @@ khớp nhiều video → báo trên giao diện + nhật ký, **không đoán b�
 - **Chữ (.txt)**: mỗi dòng `ID | câu tiếng Việt` (cũng nhận `ID. câu`, `ID: câu`, `ID<Tab>câu`). Dòng không bắt đầu
   bằng số thì bỏ qua (lời chào, giải thích của AI...).
 - **Nhiều file / nhiều phần** cho cùng một video → ghép theo ID; cùng một ID có ở nhiều file thì lấy file mới nhất.
+- *(08/12 tối)* File có dòng dạng `ID | câu` thì **chỉ** nhận các dòng dạng đó (lời ghi chú đánh số của AI như
+  "1. Tôi đã giữ xưng hô…" không được ghi đè câu 1). Nhận cả bảng markdown `| 12 | câu |`.
+- File chưa nhận ra / hỏng: liệt kê trong `2. Da dich\_VIETDUB_CHUA_NHAN_RA.txt` (tự xóa khi hết vấn đề) và trên
+  trang trạng thái. "Làm lại từ đầu" một video đã xong lượt 2 → các file bản dịch đã dùng tự trả về `2. Da dich`.
+- Thành phẩm: `Video thành phẩm\<tên>_VI.mp4` + `<tên>.vi.srt` + `<tên>.can_sua.xlsx` (nếu có câu cần sửa).
+- Chạy chương trình: `CHAY_VIETDUB.bat` → trang trạng thái tạm `http://127.0.0.1:5050` (giao diện đầy đủ ở GĐ3).
 
 ### 8.4 Câu lệnh mẫu cho ChatGPT / Claude
 (Có sẵn trong sheet `HUONG_DAN`, đã điền mã phim, tên phim.)

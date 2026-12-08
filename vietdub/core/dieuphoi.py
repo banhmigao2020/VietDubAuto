@@ -81,6 +81,10 @@ class BoDieuPhoi(threading.Thread):
         self.thu_muc_loai_bo = self.goc / "_da_loai_bo"
         self.thu_muc_kich_ban: Path = cfg["script_dir"]
         self.can_dich: Path = cfg.get("can_dich_dir") or (cfg["_root"] / "1. Can dich")
+        self.da_dich: Path = cfg.get("da_dich_dir") or (cfg["_root"] / "2. Da dich")
+        self._bd_on_dinh: dict[str, tuple[tuple, int]] = {}     # file bản dịch -> (chữ ký, số lần quét không đổi)
+        self._bd_da_doc: dict[str, tuple] = {}                  # file bản dịch -> chữ ký lúc đã đọc
+        self._bd_van_de: dict[str, str] = {}                    # file không nhận ra / hỏng -> lý do
         self.tam: Path = cfg["work_dir"]
         self.ra: Path = cfg["output_dir"]
         self.duoi = {e.lower() for e in ((cfg.get("watch") or {}).get("extensions") or DUOI_VIDEO_MAC_DINH)}
@@ -145,6 +149,10 @@ class BoDieuPhoi(threading.Thread):
         self._theo_doi_tien_trinh()
         if now >= self._quet_ke:
             self._quet()
+            try:
+                self._quet_ban_dich()
+            except Exception:
+                log.exception("Lỗi khi đọc thư mục bản dịch")
             self._quet_ke = now + float(self.dp["quet_moi_giay"])
         self._den_gio_thu_lai(now)
         self._bat_dau_tiep(now)
@@ -336,6 +344,159 @@ class BoDieuPhoi(threading.Thread):
             self._da_chet.add(self._proc_id)
         self._proc, self._proc_id = None, None
 
+    # ================= nhận bản dịch (mục 8.1, 8.3, 8.6) =================
+    def _f_da_dung(self) -> Path:
+        return self.tam / "_ban_dich_da_dung.json"
+
+    def _quet_ban_dich(self) -> None:
+        """Đọc file mới / mới sửa trong '2. Da dich', nhận ra của video nào, ghép theo ID, kiểm tra.
+        Đủ câu và không có lỗi nặng -> cất file vào '_da_dung', video vào CUỐI hàng chờ (lượt 2)."""
+        from . import ban_dich as bd
+        from .bang_cau import so_tieng_toi_da, toc_do_giong
+        from .luot2 import luu_ban_dich
+        if not self.da_dich.exists():
+            return
+        cho = [v for v in self.kho.tat_ca_ghi() if v["trang_thai"] == "cho_ban_dich"]
+        ds_cho = {v["id"] for v in cho}
+        if ds_cho != getattr(self, "_bd_cho_cu", None):
+            # có video mới vào 'Chờ bản dịch' (hoặc rời đi): đọc lại các file trước đó chưa nhận ra
+            for ten in self._bd_van_de:
+                self._bd_da_doc.pop(ten, None)
+            self._bd_cho_cu = ds_cho
+        on_dinh = []
+        thay = set()
+        for p in sorted(self.da_dich.iterdir(), key=lambda p: p.name):
+            if not bd.la_file_nhan(p):
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            ky = (st.st_size, st.st_mtime_ns)
+            cu, n = self._bd_on_dinh.get(p.name, (None, 0))
+            n = n + 1 if cu == ky else 0
+            self._bd_on_dinh[p.name] = (ky, n)
+            if n >= int(self.dp["so_lan_on_dinh"]) - 1 and self._bd_da_doc.get(p.name) != ky:
+                on_dinh.append((p, ky))
+        for ten in list(self._bd_van_de):
+            if not (self.da_dich / ten).exists():
+                self._bd_van_de.pop(ten)
+                thay.add(None)
+        if not on_dinh:
+            if thay:
+                self._ghi_van_de()
+            return
+        # các video đang chờ bản dịch: bảng câu của lượt 1
+        uv, cau_cua = [], {}
+        for v in cho:
+            try:
+                cau = json.loads((self._thu_muc_cua(v) / "cau.json").read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            cau_cua[v["id"]] = cau
+            uv.append(bd.UngVien(v["id"], ma_phim(v["id"]), v["ten_file"], {int(c["id"]): c.get("zh", "")
+                                                                             for c in cau}))
+        doi_video = set()
+        for p, ky in sorted(on_dinh, key=lambda x: x[1][1]):          # file cũ trước, file mới sau (mới thắng)
+            doc = bd.doc_file(p)
+            if doc.khoa:
+                continue                                              # đang mở trong Excel: lần quét sau đọc lại
+            self._bd_da_doc[p.name] = ky
+            u, cach = bd.nhan_ra(doc, uv) if doc.dong else (None, "; ".join(doc.loi) or "file trống")
+            if u is None:
+                self._bd_van_de[p.name] = cach
+                log.warning("Bản dịch '%s': chưa nhận ra của video nào — %s", p.name, cach)
+                thay.add(p.name)
+                continue
+            self._bd_van_de.pop(p.name, None)
+            thay.add(p.name)
+            tm = self._thu_muc_cua(self.kho.lay(u.vid))
+            nhan = self._doc_json(tm / "ban_dich_nhan.json") or {"cau": {}, "file": {}}
+            loi_file = list(doc.loi)
+            la = sorted({i for i, _, _ in doc.dong if i not in u.cau})
+            if la:
+                loi_file.append(f"có {len(la)} ID không có trong phim: {bd.rut_gon_ds(la)}")
+            for i, vi, _ in doc.dong:
+                if i in u.cau and vi.strip():
+                    nhan["cau"][str(i)] = {"vi": vi.strip(), "file": p.name}
+            nhan["file"][p.name] = {"loi": loi_file, "cach_nhan": cach}
+            fileops.ghi_nguyen_tu(tm / "ban_dich_nhan.json", json.dumps(nhan, ensure_ascii=False))
+            log.info("Bản dịch '%s' -> '%s' (nhận ra theo %s, %d dòng)", p.name, u.ten_video, cach, len(doc.dong))
+            doi_video.add(u.vid)
+        for vid in doi_video:
+            v = self.kho.lay(vid)
+            tm = self._thu_muc_cua(v)
+            nhan = self._doc_json(tm / "ban_dich_nhan.json")
+            cau = cau_cua[vid]
+            toc = toc_do_giong(self.cfg)[0]
+            toi_da = {int(c["id"]): so_tieng_toi_da(c, self.cfg, toc) for c in cau}
+            kt = bd.kiem_tra(cau, {int(k): x for k, x in nhan["cau"].items()}, toi_da)
+            loi = [(f, l) for f, x in nhan["file"].items() for l in x["loi"]]
+            goc = Path(v["ten_file"]).stem
+            bc = self.da_dich / f"{goc} [{ma_phim(vid)}].kiem_tra.xlsx"
+            so = f"{len(cau) - len(kt['thieu'])}/{len(cau)} câu"
+            if loi:
+                try:
+                    bd.bao_cao_kiem_tra(bc, ma_phim(vid), v["ten_file"], loi, kt["canh_bao"], kt["thieu"])
+                except OSError:
+                    pass
+                self.kho.cap_nhat(vid, ghi_chu=f"Bản dịch có {len(loi)} lỗi (đã nhận {so}) — xem '{bc.name}' trong "
+                                                "'2. Da dich', sửa file rồi lưu lại. Lỗi đầu: " + loi[0][1])
+                continue
+            if kt["thieu"]:
+                self.kho.cap_nhat(vid, ghi_chu=f"Đã nhận {so}, còn thiếu ID {bd.rut_gon_ds(kt['thieu'])}. Dịch nốt "
+                                                "rồi lưu vào '2. Da dich' (tên gì cũng được).")
+                continue
+            # ĐỦ: chốt bản dịch, cất file đã dùng, vào cuối hàng chờ
+            luu_ban_dich(tm, nhan["cau"], True, kt["canh_bao"])
+            da_dung = self._doc_json(self._f_da_dung()) or {}
+            cat = []
+            for ten in nhan["file"]:
+                f = self.da_dich / ten
+                if f.exists():
+                    try:
+                        cat.append(fileops.chuyen_vao(f, self.da_dich / "_da_dung", self._lan_thu_file,
+                                                      self._cho_thu_file).name)
+                    except OSError as e:
+                        log.warning("Không cất được %s vào _da_dung: %s", ten, e)
+                self._bd_da_doc.pop(ten, None)
+            da_dung[str(vid)] = da_dung.get(str(vid), []) + cat
+            fileops.ghi_nguyen_tu(self._f_da_dung(), json.dumps(da_dung, ensure_ascii=False))
+            try:
+                bc.unlink(missing_ok=True)
+            except OSError:
+                pass
+            cb = f", {len(kt['canh_bao'])} cảnh báo" if kt["canh_bao"] else ""
+            self.kho.cap_nhat(vid, trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
+                              ghi_chu=f"Đã nhận đủ bản dịch ({len(cau)} câu{cb}) — chờ lồng tiếng")
+            log.info("Đã nhận đủ bản dịch: %s", v["ten_file"])
+        if thay:
+            self._ghi_van_de()
+
+    def _ghi_van_de(self) -> None:
+        """'2. Da dich\\_VIETDUB_CHUA_NHAN_RA.txt': file nào chưa nhận ra / hỏng và vì sao (xóa khi hết vấn đề)."""
+        p = self.da_dich / "_VIETDUB_CHUA_NHAN_RA.txt"
+        try:
+            if not self._bd_van_de:
+                p.unlink(missing_ok=True)
+                return
+            dong = ["Các file dưới đây VietDub CHƯA dùng được (cập nhật " + time.strftime("%d/%m %H:%M") + "):", ""]
+            dong += [f"- {ten}: {ly_do}" for ten, ly_do in sorted(self._bd_van_de.items())]
+            fileops.ghi_nguyen_tu(p, "\n".join(dong) + "\n")
+        except OSError:
+            pass
+
+    def _tra_ban_dich_da_dung(self, vid: int) -> None:
+        da_dung = self._doc_json(self._f_da_dung()) or {}
+        for ten in da_dung.pop(str(vid), []):
+            f = self.da_dich / "_da_dung" / ten
+            if f.exists():
+                try:
+                    fileops.chuyen_vao(f, self.da_dich, 1, 0)
+                except OSError as e:
+                    log.warning("Không trả được %s về '2. Da dich': %s", ten, e)
+        fileops.ghi_nguyen_tu(self._f_da_dung(), json.dumps(da_dung, ensure_ascii=False))
+
     # ================= thực hiện lệnh từ giao diện =================
     def _thuc_hien(self, lenh) -> None:
         hanh_dong, vid, tt_thay, hop = lenh
@@ -379,11 +540,13 @@ class BoDieuPhoi(threading.Thread):
         """(nơi đang nằm, nơi cất trong _da_loai_bo) của bảng lời / từ điển / hồ sơ / file cần dịch đi kèm video."""
         goc = Path(ten_video).stem
         out = []
-        if vid is not None and self.can_dich.exists():
+        if vid is not None:
             dau = f"[{ma_phim(vid)}]"
-            for f in self.can_dich.iterdir():
-                if f.is_file() and dau in f.name:
-                    out.append((f, self.thu_muc_loai_bo / self.can_dich.name))
+            for thu_muc in (self.can_dich, self.da_dich):
+                if thu_muc.exists():
+                    for f in thu_muc.iterdir():
+                        if f.is_file() and dau in f.name:
+                            out.append((f, self.thu_muc_loai_bo / thu_muc.name))
         for thu_muc, cat in ((self.goc, self.thu_muc_loai_bo),
                              (self.thu_muc_kich_ban, self.thu_muc_loai_bo / "kich_ban")):
             if thu_muc.exists():
@@ -457,6 +620,7 @@ class BoDieuPhoi(threading.Thread):
 
     def _lenh_lam_lai(self, v: dict):
         self._xoa_tam_hoac_bao(v, "làm lại từ đầu")
+        self._tra_ban_dich_da_dung(v["id"])          # bản dịch đã dùng trả về '2. Da dich' để tự nhận lại
         self._da_chet.add(v["id"])
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
                           ghi_chu="", buoc="", phan_tram=0, thu_lai_luc=None)
