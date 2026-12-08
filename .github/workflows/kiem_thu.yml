@@ -17,7 +17,7 @@ jobs:
           python-version: "3.11"
 
       - name: Cài thư viện cần cho lõi (không cài mô hình AI)
-        run: python -m pip install pyyaml flask pytest
+        run: python -m pip install pyyaml flask pytest openpyxl
 
       - name: Chạy bộ test
         env:
