@@ -8,4 +8,4 @@
 - mot_ban.py   : chống chạy 2 bản cùng lúc
 """
 
-PHIEN_BAN = "2.0.0-gd2.2b"
+PHIEN_BAN = "2.0.0-gd2.3a"

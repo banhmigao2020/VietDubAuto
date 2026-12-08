@@ -9,7 +9,8 @@ DEFAULTS = {
                "preset": "veryfast", "audio_bitrate": "192k"},
     # Lượt 1 (bản làm lại, GĐ2): quét chữ -> nghe tiếng -> xuất file cần dịch cho ChatGPT / Claude
     "luot_1": {"doan_quet_giay": 60,          # quét chữ lưu tiến độ sau mỗi đoạn phim dài chừng này
-               "toc_do_giong_tam": 5.0,       # số tiếng/giây TẠM, tới phần 2.3 thay bằng số đo giọng thật
+               "toc_do_giong_tam": 5.0,       # số tiếng/giây TẠM khi chưa hiệu chuẩn giọng (phần 2.3b)
+               "toc_do_tieng_trung": 4.0,     # chưa có mốc nói: ước thời lượng nói = số chữ Hán / chừng này (chữ/giây)
                "he_so_so_tieng": 1.1,
                "so_cau_moi_phan": 150},       # file .txt chia phần để dán vào khung chat
     "auto": {"export_script_xlsx": True, "require_script": False},

@@ -285,18 +285,25 @@ class Luot1:
     # ---------------- 4. gộp câu ----------------
     def gop_cau(self) -> str:
         from ..asr import AsrSeg
-        from ..merge import merge_sources
         from ..ocr import OcrSeg
+        from .bang_cau import gop_cau
         ocr = [OcrSeg(**{**x, "bbox": tuple(x["bbox"])}) for x in self._doc(self.thu_muc / "quet_chu.json", [])]
         asr = [AsrSeg(**x) for x in self._doc(self.thu_muc / "nghe_tieng.json", [])]
-        lines = merge_sources(ocr, asr, self.cfg)
+        tk: dict = {}
+        lines = gop_cau(ocr, asr, self.cfg, tk)
         if not lines:
             raise can_xem("gop_cau", "Không lấy được câu thoại nào (không thấy chữ trên hình, không nghe ra tiếng).",
                           "Kiểm tra vùng quét chữ (ocr.region_y trong config.yaml) có đúng chỗ phụ đề không, "
                           "rồi bấm 'Làm lại từ đầu'.")
         self._ghi("cau.json", [asdict(l) for l in lines])
-        return f"{len(lines)} câu ({sum(1 for l in lines if l.src == 'ocr')} từ chữ trên hình, " \
-               f"{sum(1 for l in lines if l.src == 'asr')} chỉ nghe được)"
+        co_moc_noi = sum(1 for l in lines if l.speak_start is not None)
+        sua = [f"{v} {k}" for k, v in (("câu nghe được trùng chữ trên hình (không thêm)", tk.get("bo_nghe_trung")),
+                                       ("lần gộp chữ nhấp nháy", tk.get("gop_chu_nhap_nhay")),
+                                       ("chỗ mốc chồng nhau đã cắt", (tk.get("cat_moc_chu") or 0)
+                                        + (tk.get("cat_moc_noi") or 0))) if v]
+        return (f"{len(lines)} câu ({sum(1 for l in lines if l.src == 'ocr')} từ chữ trên hình, "
+                f"{sum(1 for l in lines if l.src == 'asr')} chỉ nghe được); {co_moc_noi} câu có mốc nói"
+                + (f"; bỏ/sửa: {', '.join(sua)}" if sua else ""))
 
     # ---------------- 5. xuất file cần dịch ----------------
     def xuat_can_dich(self) -> str:

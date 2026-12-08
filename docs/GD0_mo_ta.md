@@ -274,6 +274,8 @@ là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai n
 ### 9.2 Công thức
 `SO_TIENG_TOI_DA = làm tròn xuống( thời lượng nói × tốc độ giọng fen × 1,1 )`
 - **Thời lượng nói** = THOAI_DEN − THOAI_TU (lúc miệng nói), không dùng lúc chữ hiện trên hình.
+  *(Sửa 08/12 tối)* Câu chưa có mốc nói (bộ nghe tiếng không bắt được) → **ước** = số chữ Hán ÷ 4 chữ/giây.
+  Kết quả luôn kẹp trong lúc chữ hiện trên hình, tối thiểu 2 tiếng.
 - **Tốc độ giọng fen** đo thật **một lần** ("Hiệu chuẩn giọng" trong Cài đặt): tạo 20 câu mẫu bằng giọng mẫu,
   đo số tiếng/giây trung bình. Đổi giọng mẫu → tự đo lại.
 
