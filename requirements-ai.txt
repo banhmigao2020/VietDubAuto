@@ -1,0 +1,7 @@
+# Mô hình AI (nặng, tải về lần đầu chạy). CAI_DAT.bat cài sẵn các dòng này.
+funasr
+modelscope
+torch
+torchaudio
+faster-whisper
+vieneu

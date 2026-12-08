@@ -1,0 +1,102 @@
+# VietDubAuto - bản đầy đủ (giai đoạn 1-5)
+# Đường dẫn tương đối tính từ thư mục chứa file này. Mục nào bạn xóa đi sẽ dùng giá trị mặc định.
+paths:
+  input_dir: "Video gốc"
+  output_dir: "Video thành phẩm"
+  work_dir: "_work"              # tên ASCII, không dấu, không khoảng trắng
+  script_subdir: "kich_ban"      # (tùy chọn) Excel/JSON lời thoại đã sửa tay, cùng tên video
+
+auto:
+  export_script_xlsx: true       # tự xuất "<tên>.loi_thoai.xlsx" vào Video thành phẩm để bạn đọc/sửa
+  require_script: false          # true = bắt buộc có bảng lời mới chạy (kiểu giai đoạn 1)
+
+watch:
+  extensions: [".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm", ".ts"]
+  poll_seconds: 5
+  stable_checks: 2
+  move_original_when_done: true  # chuyển video gốc vào "Video gốc/_da_xu_ly"
+  retry_failed_after_seconds: 60 # video lỗi sẽ TỰ ĐỘNG thử lại sau chừng này giây (không cần bấm gì)
+
+ffmpeg:
+  ffmpeg: "ffmpeg"
+  ffprobe: "ffprobe"
+  video_encoder: "libx264"       # libx264 (an toàn) | auto (thử card đồ họa, lỗi thì về libx264)
+  crf: 20
+  preset: "veryfast"
+  audio_bitrate: "192k"
+
+# ---- Giai đoạn 2: lấy lời Trung ----
+asr:                             # nhận dạng giọng nói -> mốc NÓI
+  enabled: true
+  engine: "funasr"               # funasr | whisper (lỗi thì tự chuyển sang cái còn lại)
+  device: "cpu"
+  hub: "hf"                      # hf (Hugging Face, thường nhanh hơn ở VN/ĐNA) | ms (ModelScope)
+                                  # chỉ ảnh hưởng lần tải model đầu tiên; đổi lại "ms" nếu "hf" lỗi
+  whisper_model: "medium"
+ocr:                             # đọc chữ Trung in trên hình -> lời chính xác + mốc CHỮ + tọa độ
+  enabled: true
+  fps: 4                         # số khung/giây quét chữ
+  region_y: [0.70, 1.0]          # dải dọc tìm phụ đề (tỉ lệ khung hình)
+  region_x: [0.05, 0.95]
+  center_tol: 0.28               # chữ lệch tâm quá mức này bị coi là watermark và bỏ qua
+  min_score: 0.6
+
+# ---- Giai đoạn 3: dịch ----
+translate:
+  enabled: true
+  provider: "groq"                # groq (máy chủ ngoài, nhanh, miễn phí nhưng giới hạn lượt gọi/phút)
+                                   # | ollama (chạy ngay trên máy, không giới hạn nhưng chậm nếu máy yếu)
+  fallback_provider: "ollama"     # provider chính lỗi (hết hạn mức, mất mạng, chưa điền key...) thì tự
+                                   # động chuyển qua dùng provider này thay thế, không bắt buộc ai cả
+  groq_api_key: ""                 # lấy MIỄN PHÍ tại console.groq.com (không cần thẻ) -> Create API Key
+                                   # -> dán chuỗi bắt đầu bằng "gsk_..." vào đây
+  groq_model: "llama-3.1-8b-instant"  # xem danh sách model Groq hiện có tại console.groq.com/docs/models
+  ollama_url: "http://localhost:11434"
+  model: "qwen3:8b"               # model dùng khi provider (hoặc fallback_provider) là "ollama"
+                                   # (yêu cầu đã "ollama pull qwen3:8b" và mở ứng dụng Ollama)
+  batch_size: 12
+  max_cps: 18                    # số ký tự Việt/giây mục tiêu để đọc kịp
+  auto_glossary: true            # tự trích tên người, địa danh, chức tước (âm Hán-Việt)
+  shorten: true                  # câu dài quá thì nhờ model rút gọn
+  glossary: {}                   # tự thêm: {"苏小曼": "Tô Tiểu Mạn"}
+                                  # hoặc đặt sẵn file <tên video>.tu_dien.xlsx / .glossary.json cạnh video
+  # Mỗi video có thể có file riêng "<tên video>.boi_canh.txt" (văn bản thường, không bắt buộc) để
+  # ghi rõ triều đại/xưng hô nếu muốn, vd: "Thời Tống, hoàng đế xưng hô là quan gia". Nếu không có file
+  # này, công cụ tự suy đoán triều đại từ chính lời thoại chữ Hán trong phim.
+  style_rules:
+    - "Dịch thoát ý, ưu tiên cách nói dễ hiểu cho người xem Việt Nam."
+    - "Hạn chế tối đa nghĩa ẩn dụ và điển tích: diễn đạt thẳng ý thật của câu."
+    - "Giữ giọng hợp bối cảnh cổ trang và xưng hô đúng quan hệ người nói."
+    - "Xưng hô triều đình (vua, phi tần, quan lại tự xưng...) PHẢI suy theo đúng triều đại của phim (vd: thời Tống hoàng đế = 'quan gia', thời Minh/Thanh hoàng đế = 'bệ hạ'), không mặc định một kiểu."
+
+# ---- Giai đoạn 4: giọng Việt theo giọng của bạn + trộn âm ----
+tts:
+  engine: "vieneu"               # vieneu | none (chỉ làm phụ đề, giữ tiếng gốc) | test_tone (chỉ để thử)
+  voice_wav: "Giong mau/giong.wav"   # 3-8 giây, giọng của bạn, sạch, không nhạc
+  max_speedup: 1.25              # tăng tốc tối đa 1 câu giọng để kịp mốc
+dub:
+  bed: "duck"                    # duck = hạ tiếng gốc khi có thoại | separate = tách nhạc nền (audio-separator) | none
+  duck_db: -17                   # hạ bao nhiêu dB ở đoạn có thoại gốc
+  voice_gain_db: 0
+
+# ---- Giai đoạn 5: phụ đề che đè ----
+subtitle:
+  # Câu đọc được bằng OCR: hộp che dùng tọa độ chữ Trung đo thật. Câu từ Excel: dùng 2 số ước lượng dưới đây
+  # (xem lệnh "preview" trong README).
+  font: "Arial"
+  font_file: ""                  # để trống = tự tìm arialbd.ttf
+  font_size_ratio: 0.040
+  max_text_width: 0.80
+  zh_center_x: 0.50
+  zh_center_y: 0.88
+  zh_char_ratio: 0.048
+  pad_x: 0.6
+  pad_y: 0.3
+  cover_opacity: 1.0
+  cover_color: "000000"
+  text_color: "FFFFFF"
+  use_speech_time_for_subs: false
+
+qc:
+  max_duration_diff_seconds: 0.6
+  max_reading_chars_per_second: 20

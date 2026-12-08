@@ -1,0 +1,45 @@
+# ===== KHÔNG BAO GIỜ đưa lên GitHub =====
+
+# Video gốc, video thành phẩm, dữ liệu tạm: chỉ giữ cấu trúc thư mục (.gitkeep)
+Video gốc/**
+!Video gốc/**/
+!Video gốc/**/.gitkeep
+Video thành phẩm/**
+!Video thành phẩm/**/
+!Video thành phẩm/**/.gitkeep
+_work/**
+!_work/**/
+!_work/**/.gitkeep
+
+# Giọng mẫu của bạn (chỉ giữ file hướng dẫn)
+Giong mau/**
+!Giong mau/DAT_FILE_giong.wav_VAO_DAY.txt
+
+# Mọi file âm thanh / video ở bất kỳ đâu
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.flv
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.flac
+
+# Bí mật: API key, mật khẩu
+bi_mat.yaml
+*.secret
+.env
+.env.*
+
+# Rác do Python / Windows / chương trình sinh ra
+__pycache__/
+*.pyc
+*.log
+*.lock
+.dang_theo_doi.lock
+Thumbs.db
+desktop.ini
+~$*
+*.zip
