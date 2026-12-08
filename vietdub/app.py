@@ -2,7 +2,7 @@
 
 Chạy:  python -m vietdub.app [--config config.yaml] [--khong-mo-trinh-duyet]
 
-GĐ1: chỉ có lõi (hàng chờ, nút bấm qua API, thử lại, chống chạy 2 bản). Giao diện đầy đủ ở GĐ3.
+Trang chính / cài đặt / nhật ký: web_trang_chinh.py · trang từng video: web_chi_tiet.py.
 """
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ import os
 import socket
 import sys
 import threading
-import time
 import urllib.error
 import urllib.request
 import webbrowser
@@ -35,42 +34,6 @@ NHAN_NUT = {
     "dua_lai": "↩ Đưa lại hàng chờ", "thu_ngay": "↻ Thử ngay", "lam_lai": "↻ Làm lại từ đầu",
     "don_dep": "🗑 Dọn dữ liệu tạm", "long_tieng_lai": "🎙 Lồng tiếng lại",
 }
-
-
-# Trang xem trạng thái TẠM (GĐ2 phần 2.4) — để dùng được quy trình 2 lượt trước khi có giao diện đầy đủ ở GĐ3.
-TRANG_TAM = """<!doctype html><html lang="vi"><meta charset="utf-8"><title>VietDubAuto {PHIEN_BAN}</title>
-<style>body{font-family:Segoe UI,Arial,sans-serif;margin:20px;color:#222}table{border-collapse:collapse;width:100%}
-td,th{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top;font-size:14px}
-th{background:#f3f3f3}.tt{font-weight:600;white-space:nowrap}.loi{color:#b00020}.gc{color:#555}
-button{margin:2px;padding:3px 8px;cursor:pointer}.cho_ban_dich{color:#8a5a00}.xong{color:#1b7f3a}
-.dang_xu_ly{color:#0b5cad}#vd{background:#fff7e0;border:1px solid #f0d58a;padding:8px;margin:10px 0;display:none}</style>
-<h2>VietDubAuto {PHIEN_BAN}</h2>
-<p class="gc">Trang tạm (giao diện đầy đủ ở GĐ3). Thả video vào <b>Video gốc</b> → file cần dịch ra <b>1. Can dich</b> →
-dịch bằng ChatGPT / Claude → lưu vào <b>2. Da dich</b> → thành phẩm ở <b>Video thành phẩm</b>. Trang tự cập nhật.</p>
-<div id="vd"></div>
-<table><thead><tr><th>#</th><th>Video</th><th>Trạng thái</th><th>Ghi chú / lỗi</th><th></th></tr></thead>
-<tbody id="ds"></tbody></table>
-<script>
-const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-async function tai(){
- try{
-  const r=await (await fetch('/api/video')).json();
-  document.getElementById('ds').innerHTML=r.danh_sach.map(v=>`<tr><td>${v.ma_phim}</td><td><a href="/video/${v.id}">${e(v.ten_file)}</a>${['xong','cho_ban_dich'].includes(v.trang_thai)?`<br><a href="/video/${v.id}"><small>✎ Sửa / dán bản dịch</small></a>`:''}</td>
-   <td class="tt ${v.trang_thai}">${e(v.nhan)}${v.trang_thai=='dang_xu_ly'?`<br><small>${e(v.buoc)} ${v.phan_tram}%</small>`:''}</td>
-   <td>${v.loi?`<div class="loi">${e(v.loi)}</div>`:''}<div class="gc">${e(v.ghi_chu)}</div></td>
-   <td>${v.nut.map(n=>`<button onclick="bam(${v.id},'${n.ma}','${v.trang_thai}','${e(n.nhan)}')">${e(n.nhan)}</button>`).join('')}</td></tr>`).join('');
-  const b=await (await fetch('/api/ban_dich')).json(), d=document.getElementById('vd');
-  d.style.display=b.chua_nhan_ra.length?'block':'none';
-  d.innerHTML='<b>File trong "2. Da dich" chưa dùng được:</b><br>'+b.chua_nhan_ra.map(x=>`${e(x.file)}: ${e(x.ly_do)}`).join('<br>');
- }catch(err){}
-}
-async function bam(id,ma,tt,nhan){
- if(!confirm(nhan+'?'))return;
- const r=await fetch(`/api/video/${id}/${ma}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trang_thai:tt})});
- const j=await r.json(); if(!j.ok)alert(j.loi); tai();
-}
-tai(); setInterval(tai,3000);
-</script></html>"""
 
 
 def _mo_ta(v: dict, thu_tu: int | None, so_lan_toi_da: int) -> dict:
@@ -122,12 +85,10 @@ def tao_app(cfg: dict, kho: Kho, bo: BoDieuPhoi) -> Flask:
             return jsonify({"ok": False, "loi": e.thong_bao}), e.ma_http
         return jsonify({"ok": True, **kq})
 
-    @app.get("/")
-    def trang_chu():
-        return TRANG_TAM.replace("{PHIEN_BAN}", PHIEN_BAN)
-
     from .web_chi_tiet import gan_chi_tiet
+    from .web_trang_chinh import gan_trang_chinh
     gan_chi_tiet(app, cfg, kho, bo)                 # GĐ3a: sửa bản dịch / nghe thử / dán bản dịch
+    gan_trang_chinh(app, cfg, kho, bo)              # GĐ3b: trang chính, cài đặt, nhật ký, đo giọng
 
     return app
 

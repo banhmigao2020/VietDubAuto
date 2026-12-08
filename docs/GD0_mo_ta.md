@@ -448,6 +448,16 @@ Prompt 2 cũng dùng được với công cụ dịch bên ngoài (cách A, mụ
   tắt) · cổng mạng. *(Phần API key / chọn model chỉ cần khi dịch tự động được bật lại — mục 11.)*
 - **Dọn dẹp:** như bản cũ.
 
+*(GĐ3b — 08/12, fen duyệt)* Đã làm: trang chính có số phiên bản + 4 nút mở thư mục (thêm `Video thành phẩm`), cột
+bước + % + thanh tiến độ + "còn ~N phút" (ước từ `_work/thoi_gian_cac_buoc.csv` trên máy fen, trung bình 10 lần gần
+nhất, bỏ video mẫu < 30 giây; chưa có số đo thì dùng số mặc định), hộp xác nhận giải thích hệ quả từng nút, nút "Dọn
+dữ liệu tạm của mọi video đã xong". Trang `/nhat_ky` (nhật ký chung, mới nhất trên cùng). Trang chi tiết thêm mục "Các
+bước xử lý và nhật ký" (thời gian + ghi chú từng bước, nhật ký riêng của video). Trang `/cai_dat`: giọng mẫu + kết quả
+đo, nút **Đo lại giọng** (chạy nền, hiện câu x/20), và các mục: tốc độ tối đa, khoảng nghỉ, hạ tiếng gốc, cỡ chữ,
+đệm hộp che, vùng quét chữ, giới hạn tìm chữ, đọc lại tại chỗ, bỏ chữ ngoài phụ đề, số câu mỗi phần .txt, cổng.
+Cài đặt lưu vào **`cai_dat.yaml`** cạnh `config.yaml` (chỉ ghi mục đã đổi; không đụng `config.yaml`; xóa file = về
+mặc định); áp dụng cho video bắt đầu xử lý sau đó, đổi cổng phải mở lại. "Nghe lại giọng" để phần 2.6.
+
 ## 13. Kiểm thử
 
 ### 13.1 Test tự động trên GitHub (máy Windows của GitHub, mỗi lần sửa code)

@@ -91,3 +91,42 @@ def hieu_chuan(cfg: dict, may, thu_muc: Path, bao: Callable[[int, int], None] | 
     tam.write_text(json.dumps(kq, ensure_ascii=False, indent=1), encoding="utf-8")
     tam.replace(p)
     return kq
+
+
+def chay_nen(config: str) -> int:
+    """Chạy hiệu chuẩn giọng như một tiến trình riêng (nút 'Đo lại giọng' trên trang Cài đặt).
+    Tiến độ / kết quả ghi vào _work/hieu_chuan_tien_do.json."""
+    from ..config import load_config
+    from ..tts import make_engine
+    from .fileops import ghi_nguyen_tu
+    cfg = load_config(config)
+    f = Path(cfg["work_dir"]) / "hieu_chuan_tien_do.json"
+
+    def ghi(**d):
+        try:
+            ghi_nguyen_tu(f, json.dumps({**d, "luc": time.time()}, ensure_ascii=False))
+        except OSError:
+            pass
+
+    ghi(trang_thai="dang_chay", cau=0, tong=len(CAU_MAU))
+    try:
+        if not Path(cfg["voice_wav"]).exists():
+            raise RuntimeError(f"Chưa có giọng mẫu: {cfg['voice_wav']}")
+        may = make_engine(cfg)
+        if may is None:
+            raise RuntimeError("Đang tắt lồng tiếng (tts.engine: none)")
+        kq = hieu_chuan(cfg, may, Path(cfg["work_dir"]) / "_hieu_chuan_giong",
+                        bao=lambda i, n: ghi(trang_thai="dang_chay", cau=i, tong=n))
+        ghi(trang_thai="xong", ket_qua={k: kq[k] for k in ("tieng_moi_giay", "giay_tao_moi_cau", "ngay")})
+        return 0
+    except Exception as e:
+        ghi(trang_thai="loi", loi=f"{type(e).__name__}: {str(e)[:300]}")
+        return 1
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", required=True)
+    sys.exit(chay_nen(ap.parse_args().config))

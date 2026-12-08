@@ -92,6 +92,7 @@ class MoiTruong:
         env = dict(os.environ)
         env["PYTHONPATH"] = str(GOC_REPO)
         env["PYTHONIOENCODING"] = "utf-8"
+        env["VIETDUB_KHONG_MO_THU_MUC"] = "1"            # nút mở thư mục: không bật cửa sổ Explorer khi chạy thử
         kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if LA_WINDOWS else {}
         log = open(self.goc / f"ung_dung_{len(self.procs)}.log", "wb")
         p = subprocess.Popen([sys.executable, "-m", "vietdub.app", "--config", str(self.goc / "config.yaml"),

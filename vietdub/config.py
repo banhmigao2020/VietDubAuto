@@ -66,6 +66,15 @@ def load_config(path: str | Path) -> dict:
     with open(path, "r", encoding="utf-8") as f:
         user = yaml.safe_load(f) or {}
     cfg = _merge(DEFAULTS, user)
+    # Cài đặt chỉnh trên giao diện (GĐ3b) nằm ở file riêng, đè lên config.yaml — không ghi vào config.yaml (giữ
+    # nguyên các dòng ghi chú của fen; cập nhật phần mềm không đụng tới file này).
+    cd = path.parent / "cai_dat.yaml"
+    if cd.exists():
+        try:
+            with open(cd, "r", encoding="utf-8") as f:
+                cfg = _merge(cfg, yaml.safe_load(f) or {})
+        except (OSError, yaml.YAMLError):
+            pass
     root = path.parent
     cfg["_root"] = root
     cfg["_config_path"] = path   # để Watcher biết chạy tiến trình con "once" với đúng file config này
