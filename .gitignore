@@ -48,3 +48,9 @@ desktop.ini
 ket_qua_tam/
 ket_qua.xml
 .pytest_cache/
+
+# Môi trường Python riêng của thư mục
+.venv/
+
+# Kết quả thử model
+so_sanh_model*.xlsx

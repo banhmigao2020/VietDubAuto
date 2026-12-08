@@ -1,4 +1,4 @@
-# GĐ2 — Kế hoạch (BẢN NHÁP, chờ fen duyệt)
+# GĐ2 — Kế hoạch (ĐÃ DUYỆT 08/12/2026)
 
 > Lập ngày 08/12/2026, sau khi GĐ1 đã gộp vào nhánh chính. Chưa có dòng code nào của GĐ2.
 > Căn cứ: `docs/GD0_mo_ta.md` mục 6, 8, 9, 10, 11, 13, 15.
@@ -97,10 +97,10 @@ Bản v15 trên máy fen **không bị đụng tới**. Khi cần chạy `THU_MO
 
 | # | Câu hỏi | Tui đề xuất |
 |---|---|---|
-| K1 | Duyệt cách chia 6 phần, mỗi phần một PR? | Có |
-| K2 | Trong GĐ2 bật "Chỉ tách lời" tạm bằng file đánh dấu `TenPhim.chi_tach_loi.txt`? | Có (GĐ3 thay bằng công tắc) |
-| K3 | Máy fen có card đồ họa NVIDIA không? (ảnh hưởng tốc độ nghe tiếng / nghe lại giọng) | — fen trả lời |
-| K4 | Phiên bản Python trên máy fen? (gõ `python --version` trong CMD) | — fen trả lời |
+| K1 | Duyệt cách chia 6 phần, mỗi phần một PR? | **Fen chốt: Có** |
+| K2 | Trong GĐ2 bật "Chỉ tách lời" tạm bằng file đánh dấu `TenPhim.chi_tach_loi.txt`? | **Fen chốt: Có** (GĐ3 thay bằng công tắc) |
+| K3 | Máy fen có card đồ họa NVIDIA không? (ảnh hưởng tốc độ nghe tiếng / nghe lại giọng) | **Fen trả lời: Không** → mọi mô hình chạy bằng CPU (giữ `device: cpu`); `KIEM_TRA.bat` không kiểm CUDA; thời gian các bước nặng (nghe tiếng, tạo giọng, nghe lại giọng) sẽ được đo thật trên máy fen ở 2.2 và 2.6 |
+| K4 | Phiên bản Python trên máy fen? (gõ `python --version` trong CMD) | **Fen trả lời: Python 3.11.9** → khớp bản Python dùng trong test trên GitHub (3.11) |
 
 **Lưu ý về key:** `config.yaml` trong kho GitHub hiện là bản mẫu (key trống) và VẪN được theo dõi bởi git.
 Key thật chỉ nằm ở `config.yaml` trên máy fen; fen không dùng git trên máy nên không có cách nào key bị đẩy lên.
