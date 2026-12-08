@@ -45,6 +45,8 @@ MO_TA = {
     "L15": "Chưa cài bộ nghe tiếng: 'Lỗi — cần xem', chỉ cách cài",
     "L16": "Dòng tiêu đề chữ to ngay trên phụ đề (như phim của fen): bỏ tiêu đề, phụ đề 2 dòng vẫn gộp",
     "L17": "Chia câu: chữ trên hình lệch giờ thì bỏ, phụ đề đặt chỗ khác thì giữ",
+    "L18": "Tách âm thanh: kênh phải đảo sóng âm (lỗi phim 大唐) / luồng đầu câm → bộ nghe tiếng vẫn nhận được tiếng",
+    "L19": "Âm thanh video im lặng: báo rõ, không chạy bộ nghe tiếng vô ích",
     "B01": "Câu nghe được trùng chữ trên hình: không thêm dòng riêng (hết lồng 2 lần một câu)",
     "B02": "Câu chỉ nghe được (không có chữ trên hình) vẫn giữ, có ghi chú",
     "B03": "Câu nói dài vắt qua 2 dòng phụ đề: mốc nói không tràn sang câu sau",

@@ -40,6 +40,12 @@ def _funasr(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg]
                       device=cfg["asr"]["device"], hub=cfg["asr"].get("hub", "hf"), disable_update=True)
     res = model.generate(input=str(wav), batch_size_s=300, sentence_timestamp=True)
     if chan_doan is not None:
+        chan_doan["hub"] = cfg["asr"].get("hub", "hf")
+        try:
+            kw = getattr(model, "kwargs", None) or {}
+            chan_doan["mo_hinh"] = str(kw.get("model_path") or kw.get("model") or "")[-120:]
+        except Exception:
+            pass
         try:
             ds = list(res or [])
             chan_doan["so_muc"] = len(ds)
@@ -88,9 +94,15 @@ def _whisper(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg
     from faster_whisper import WhisperModel
     a = cfg["asr"]
     model = WhisperModel(a["whisper_model"], device=a["device"], compute_type=a["whisper_compute"])
-    it, _ = model.transcribe(str(wav), language=a["language"], vad_filter=True, beam_size=5,
-                             initial_prompt="以下是普通话的句子。")
+    it, info = model.transcribe(str(wav), language=a["language"], vad_filter=True, beam_size=5,
+                                initial_prompt="以下是普通话的句子。")
     segs = [AsrSeg(float(s.start), float(s.end), s.text.strip()) for s in it if s.text.strip()]
+    if chan_doan is not None:
+        for k in ("duration", "duration_after_vad", "language", "language_probability"):
+            v = getattr(info, k, None)
+            if v is not None:
+                chan_doan[k] = round(v, 2) if isinstance(v, float) else v
+        chan_doan["mo_hinh"] = a["whisper_model"]
     del model
     gc.collect()
     return segs

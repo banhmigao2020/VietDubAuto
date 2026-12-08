@@ -185,11 +185,13 @@ def kiem_video_mau(bc: BaoCao, cfg: dict) -> None:
 def kiem_video_cua_fen(bc: BaoCao, cfg: dict, video: Path) -> None:
     from vietdub.util import slugify
     bc.in_("")
-    bc.in_(f"4) Chạy lượt 1 trên video của fen: {video.name}")
+    bc.in_(f"5) Chạy lượt 1 trên video của fen: {video.name}")
     if not video.is_file():
         bc.muc(LOI, "Video", f"không thấy file {video}")
         return
-    thu_muc = Path(cfg["work_dir"]) / "_kiem_tra" / f"{slugify(video.stem)}_{video.stat().st_size}"
+    from vietdub.core import PHIEN_BAN
+    # mỗi phiên bản một thư mục: bản mới luôn chạy lại từ đầu, không dùng lại kết quả (có thể sai) của bản cũ
+    thu_muc = Path(cfg["work_dir"]) / "_kiem_tra" / f"{slugify(video.stem)}_{video.stat().st_size}_{slugify(PHIEN_BAN)}"
     bc.in_(f"    (dừng giữa chừng rồi chạy lại thì làm tiếp từ chỗ đã lưu: {thu_muc})")
     kq = chay_luot_1(bc, cfg, video, thu_muc, Path(cfg["can_dich_dir"]), "VD9000")
     if kq is None:
@@ -208,7 +210,7 @@ def kiem_giong(bc: BaoCao, cfg: dict, lam_lai: bool) -> None:
     from vietdub.core.hieu_chuan import CAU_MAU, doc_ket_qua, file_ket_qua, hieu_chuan
     from vietdub.tts import TtsUnavailable, make_engine
     bc.in_("")
-    bc.in_("5) Giọng mẫu và hiệu chuẩn giọng (cần cho lượt 2 — lồng tiếng)")
+    bc.in_("4) Giọng mẫu và hiệu chuẩn giọng (cần cho lượt 2 — lồng tiếng)")
     if not Path(cfg["voice_wav"]).exists():
         bc.muc(CB, "Giọng mẫu", f"chưa có {cfg['voice_wav']} — đặt file giọng 3–8 giây vào đó rồi chạy lại KIEM_TRA")
         return
@@ -262,9 +264,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(a.config)
         kiem_moi_truong(bc, cfg)
         kiem_video_mau(bc, cfg)
+        kiem_giong(bc, cfg, a.do_lai_giong)        # trước video của fen: file cần dịch dùng tốc độ giọng vừa đo
         if a.video:
             kiem_video_cua_fen(bc, cfg, Path(a.video.strip('"')))
-        kiem_giong(bc, cfg, a.do_lai_giong)
     except Exception as e:
         bc.muc(LOI, "Kiểm tra bị dừng", f"{type(e).__name__}: {e}")
         bc.in_(traceback.format_exc())
