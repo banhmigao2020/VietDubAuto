@@ -218,7 +218,7 @@ class Luot1:
         tam = self.thu_muc / "am_thanh_16k.dang_ghi.wav"
         r = subprocess.run([self.ffmpeg, "-y", "-v", "error", "-nostdin", "-i", str(self.video), "-vn", "-ac", "1",
                             "-ar", "16000", str(tam)], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", creationflags=_KHONG_CUA_SO)
+                           errors="replace", stdin=subprocess.DEVNULL, creationflags=_KHONG_CUA_SO)
         if r.returncode != 0:
             raise can_xem("nghe_tieng", f"Không tách được âm thanh khỏi video ({r.stderr.strip()[-200:]}).",
                           "Kiểm tra video có tiếng không; tải lại video rồi thả lại.")

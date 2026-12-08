@@ -62,12 +62,37 @@ class TienDo:
         self._dung.set()
 
 
+def _stdin_thanh_rong() -> int:
+    """Chuyển ống nối với chương trình chính ra khỏi stdin (trả về số hiệu mới của ống, không cho con cháu
+    thừa hưởng), rồi trỏ stdin vào NUL.
+
+    Vì sao: trên Windows, khi một luồng đang chờ đọc ống stdin mà luồng khác mở chương trình con (ffprobe,
+    ffmpeg...) không chỉ định stdin, chương trình con được trao đúng ống đó -> TREO (đo được trên máy Windows của
+    GitHub, 08/12/2026: tiến trình xử lý đứng im ở bước đầu tiên). Trỏ stdin vào NUL thì mọi chương trình con —
+    kể cả do thư viện ngoài mở — chỉ nhận NUL."""
+    ong = os.dup(0)                                   # số hiệu mới, mặc định không thừa hưởng
+    nul = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nul, 0)
+    os.close(nul)
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0))     # STD_INPUT_HANDLE
+    try:
+        sys.stdin = open(0, "r", closefd=False)
+    except Exception:
+        pass
+    return ong
+
+
 def theo_doi_chuong_trinh_chinh() -> None:
-    """stdin là ống nối với chương trình chính. Ống bị đóng (chương trình chính tắt, kể cả tắt ngang)
-    -> tự thoát ngay, không để lại tiến trình mồ côi tiếp tục ghi file."""
+    """Ống nối với chương trình chính (ban đầu là stdin) bị đóng — chương trình chính tắt, kể cả tắt ngang —
+    thì tự thoát ngay, không để lại tiến trình mồ côi tiếp tục ghi file."""
+    ong = _stdin_thanh_rong()
+
     def _doc():
         try:
-            while sys.stdin.buffer.read(1):
+            while os.read(ong, 1):
                 pass
         except Exception:
             pass

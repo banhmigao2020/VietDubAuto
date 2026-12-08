@@ -45,7 +45,7 @@ class BaoCao:
 def _phien_ban_ct(lenh: str) -> str | None:
     try:
         r = subprocess.run([lenh, "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=30)
+                           stdin=subprocess.DEVNULL, timeout=30)
         return r.stdout.splitlines()[0] if r.returncode == 0 and r.stdout else None
     except Exception:
         return None

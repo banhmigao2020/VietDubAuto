@@ -243,7 +243,8 @@ def test_L10_chay_that_file_KIEM_TRA_bat(tmp_path):
     shutil.copyfile(VIDEO_MAU, video)
     env = dict(os.environ, VIETDUB_PY=sys.executable)
     env.pop("PYTHONPATH", None)
-    r = subprocess.run(["cmd", "/c", str(goc / "KIEM_TRA.bat"), str(video)], cwd=str(goc), env=env,
+    # Giống Explorer khi kéo thả: đường dẫn .bat và video đều có dấu + khoảng trắng, mỗi cái trong ngoặc kép
+    r = subprocess.run(f'cmd /s /c ""{goc / "KIEM_TRA.bat"}" "{video}""', cwd=str(goc), env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
     out = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
     kq = goc / "kiem_tra_ket_qua.txt"

@@ -83,7 +83,8 @@ def _read_frames(ffmpeg: str, src: Path, fps: float, cx: int, cy: int, cw: int, 
     dai = (["-t", f"{do_dai:.3f}"] if do_dai is not None else [])
     cmd = [ffmpeg, "-v", "error", "-nostdin", *vung, "-i", str(src), *dai,
            "-vf", f"fps={fps},crop={cw}:{ch}:{cx}:{cy}", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=_NO_WINDOW)
     size = cw * ch * 3
     i = 0
     try:
