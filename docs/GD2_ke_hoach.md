@@ -1,4 +1,18 @@
-# GĐ2 — Kế hoạch (ĐÃ DUYỆT 08/12/2026)
+# GĐ2 — Kế hoạch (ĐÃ DUYỆT 08/12/2026 · SỬA 08/12 chiều — CHỜ FEN DUYỆT)
+
+> **Sửa 08/12 chiều — đổi hướng sang dịch ngoài (ChatGPT / Claude) làm quy trình chính.** Thứ tự mới:
+>
+> | Phần | Nội dung | Trạng thái |
+> |---|---|---|
+> | 2.1 | Công cụ thử nguồn dịch (`THU_MODEL.bat`, 4 nguồn) | Đã xong (PR #2, #3); dừng ở đây, giữ để sau. Nhánh `gd2-1c-chuyen-huong` giữ nguyên |
+> | **2.2** | Gắn đường ống thật + `KIEM_TRA.bat` (lượt 1 dừng sau khi xuất file cần dịch) | **Làm tiếp theo** |
+> | **2.3** | Sửa đo thời gian / số tiếng + xếp lịch giọng (người dịch ngoài cần số tiếng tối đa đúng) | Sau 2.2 |
+> | **2.4** | **Dịch ngoài**: xuất `1. Can dich` (Excel + .txt chia phần + câu lệnh mẫu), trạng thái "Chờ bản dịch", nhận `2. Da dich` (Excel / .txt, tên bất kỳ, nhiều phần), nhận ra video theo mã phim, ghép theo ID, kiểm tra — test S12, S17–S21 | Sau 2.3 — **phần chính** |
+> | 2.6 | Nghe lại giọng (mặc định tắt) | Sau 2.4 |
+> | 2.5 | Dịch 3 lượt tự động | **Tạm hoãn** |
+>
+> Chi tiết hành vi: `docs/GD0_mo_ta.md` mục 8 (viết lại). Phần dưới là kế hoạch ban đầu, giữ để đối chiếu.
+
 
 > Lập ngày 08/12/2026, sau khi GĐ1 đã gộp vào nhánh chính. Chưa có dòng code nào của GĐ2.
 > Căn cứ: `docs/GD0_mo_ta.md` mục 6, 8, 9, 10, 11, 13, 15.

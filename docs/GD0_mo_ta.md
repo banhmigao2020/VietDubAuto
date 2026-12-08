@@ -1,14 +1,17 @@
 # VietDubAuto — Bản mô tả GĐ0 (bản làm lại)
 
-> **Trạng thái:** ĐÃ DUYỆT (08/12/2026). Đã chốt Q1–Q7 (mục 16). Đang làm GĐ1.
+> **Trạng thái:** ĐÃ DUYỆT (08/12/2026). Đã chốt Q1–Q7 (mục 16).
+> **Sửa 08/12 chiều — CHỜ FEN DUYỆT:** đổi sang **dịch ngoài (ChatGPT / Claude) làm quy trình chính**: mục 1, 2,
+> 5 (thêm trạng thái "Chờ bản dịch"), 8 (viết lại), 11 (tạm hoãn), 12, 13, 15, 16.
 > **Ngày lập:** 08/12/2026 · **Bản gốc để so sánh:** commit "Bản gốc v15".
 
 ---
 
 ## 1. Mục đích
 
-VietDubAuto: thả video phim Trung Quốc vào thư mục `Video gốc` → công cụ **tự động** lấy lời Trung, dịch sang
-tiếng Việt, lồng tiếng bằng giọng mẫu của fen, che phụ đề Trung bằng phụ đề Việt → xuất vào `Video thành phẩm`.
+VietDubAuto: thả video phim Trung Quốc vào thư mục `Video gốc` → công cụ **tự động** lấy lời Trung và xuất ra file
+cần dịch → fen dịch bằng ChatGPT / Claude → thả file đã dịch vào → công cụ **tự động** lồng tiếng bằng giọng mẫu của
+fen, che phụ đề Trung bằng phụ đề Việt → xuất vào `Video thành phẩm` (mục 8).
 
 Bản làm lại này giữ lại các phần xử lý chính đang chạy được (quét chữ, nghe tiếng, dịch, tạo giọng, trộn âm,
 phụ đề, ghép video) và **viết lại toàn bộ phần điều phối, trạng thái, hàng chờ, giao diện**, vì đó là nơi sinh ra
@@ -23,7 +26,10 @@ hầu hết lỗi ở các bản v1–v15.
 | 3 | **Bỏ chế độ chạy CMD**, chỉ còn một cách chạy: giao diện web |
 | 4 | Dùng kho GitHub riêng tư `banhmigao2020/VietDubAuto` để lưu code và chạy test tự động trên Windows |
 | 5 | Thêm tính năng **nhập file Excel đã dịch từ công cụ khác** |
-| 6 | Dịch bằng Groq theo **3 lượt có Hồ sơ phim** (bối cảnh, thời đại, nhân vật, xưng hô) |
+| 6 | ~~Dịch bằng Groq theo 3 lượt có Hồ sơ phim~~ → **tạm hoãn** (xem #7); giữ lại thiết kế ở mục 11 cho sau |
+| 7 | *(08/12 chiều)* **Dịch ngoài là quy trình chính cho MỌI video**: VietDub xuất file tiếng Trung → fen dịch bằng ChatGPT / Claude → thả file đã dịch vào → VietDub lồng tiếng + phụ đề |
+| 8 | *(08/12 chiều)* Hai thư mục mới trong thư mục VietDub: **`1. Can dich`** (VietDub để file cần dịch) và **`2. Da dich`** (fen thả file đã dịch). `Video gốc\kich_ban` vẫn đọc như cũ |
+| 9 | *(08/12 chiều)* Công cụ dịch ngoài fen dùng: **ChatGPT, Claude** |
 
 ## 3. Nguyên tắc làm việc (bắt buộc, áp dụng cho mọi giai đoạn)
 
@@ -76,6 +82,7 @@ hầu hết lỗi ở các bản v1–v15.
 | **Đang chép vào** | File chưa chép xong (dung lượng còn thay đổi) | ✖ Loại bỏ |
 | **Trong hàng chờ (#n)** | Chờ tới lượt, n = số thứ tự | ⬆ Ưu tiên · ✖ Loại bỏ |
 | **Đang xử lý** (bước, %) | Đang chạy | ⏸ Tạm dừng · ✖ Loại bỏ |
+| **Chờ bản dịch** (đã nhận k/n câu) | Đã xuất file cần dịch, chờ fen thả bản dịch vào `2. Da dich`. **Không chiếm lượt** | ✖ Loại bỏ · *(GĐ3: 📂 Mở file cần dịch · 📋 Chép câu lệnh · ô dán bản dịch)* |
 | **Đã tạm dừng** | Đứng yên, giữ tiến độ, **không chiếm lượt** | ▶ Tiếp tục · ✖ Loại bỏ |
 | **Lỗi — sẽ thử lại (lần k/3, lúc hh:mm)** | Tự thử lại sau 1, 5, 15 phút | ↻ Thử ngay · ✖ Loại bỏ |
 | **Lỗi — cần xem** | Đã hết 3 lần hoặc lỗi không thể tự khỏi. Hiện lý do + cách xử lý | ↻ Làm lại từ đầu · ✖ Loại bỏ |
@@ -108,13 +115,17 @@ Mỗi nút có hộp xác nhận ghi rõ hệ quả. Nút bấm khi trạng thá
 - Tắt ngang chương trình khi đang xử lý → lần mở sau, video đó về **đầu** hàng chờ và làm tiếp từ điểm đã lưu.
 - Video thả lại `Video gốc` kèm bảng lời đã sửa (đã có kết quả cũ) → vào hàng chờ, chỉ làm lại phần thay đổi
   (giữ hành vi tốt của bản cũ).
+- **Mỗi video chạy 2 lượt** (mục 8): lượt 1 = kiểm tra video, quét chữ, nghe tiếng, xuất file cần dịch → "Chờ bản
+  dịch". Lượt 2 (khi đã nhận đủ bản dịch) = vào **cuối** hàng chờ → lồng tiếng, phụ đề, ghép video. Lượt 2 không làm
+  lại các bước của lượt 1 (đã lưu tiến độ).
 
 ### 5.4 Thử lại khi lỗi
 - **Lỗi tạm thời** (file đang bị khóa, mất mạng, hết bộ nhớ tạm thời…): tự thử lại sau **1 → 5 → 15 phút**.
   Hết 3 lần → "Lỗi — cần xem".
 - **Lỗi không thể tự khỏi** (file video hỏng, thiếu giọng mẫu, thiếu ffmpeg, Excel sai cấu trúc…):
   chuyển thẳng "Lỗi — cần xem", **không** thử lại vô ích.
-- Lỗi của Groq (sai key, hết lượt) **không** làm video lỗi: tự chuyển model khác / Ollama (mục 11.6).
+- *(Khi dịch tự động được bật lại sau này)* Lỗi của nguồn dịch (sai key, hết lượt) **không** làm video lỗi: tự
+  chuyển model khác / Ollama (mục 11).
 - Mọi thông báo lỗi bằng tiếng Việt, gồm: chuyện gì xảy ra · ở bước nào · fen nên làm gì.
 
 ## 6. Lưu tiến độ (để Tạm dừng / tắt ngang không mất công)
@@ -124,8 +135,8 @@ Mỗi nút có hộp xác nhận ghi rõ hệ quả. Nút bấm khi trạng thá
 | Kiểm tra video | Cả bước (nhanh) |
 | Quét chữ Trung (OCR) | **Mỗi đoạn 60 giây phim** (bản cũ: dừng là quét lại từ đầu) |
 | Nghe tiếng (ASR) | Mỗi đoạn |
-| Hồ sơ phim | Cả bước |
-| Dịch | Từng câu (đã có) |
+| Xuất file cần dịch | Cả bước (nhanh) |
+| Nhận bản dịch | Từng file đã nhận; ghép theo ID |
 | Tạo giọng | Từng câu (đã có) |
 | Trộn âm, ghép video | Làm lại cả bước (nhanh, an toàn hơn lưu dở) |
 
@@ -136,42 +147,87 @@ Mỗi nút có hộp xác nhận ghi rõ hệ quả. Nút bấm khi trạng thá
 4. Chỉ xóa bên trong `_work\`. Không bao giờ xóa trong `Video gốc`, `Video thành phẩm` (chỉ di chuyển).
 5. Đường dẫn có dấu tiếng Việt và khoảng trắng phải chạy được (có test riêng).
 
-## 8. Nhập lời thoại từ bên ngoài (Excel / SRT)
+## 8. Dịch ngoài bằng ChatGPT / Claude (QUY TRÌNH CHÍNH — sửa 08/12 chiều)
 
-### 8.1 Ba cách nhập
-- **Cách A — "khứ hồi" (khuyến nghị):**
-  1. Bật chế độ **"Chỉ tách lời"** cho video (công tắc trên giao diện).
-  2. VietDub quét chữ + nghe tiếng, **không dịch**, xuất `TenPhim.xlsx` vào `Video thành phẩm` gồm ID, thời gian,
-     TIENG_TRUNG, cột **SO_TIENG_TOI_DA** đã tính sẵn, cột TIENG_VIET để trống.
-  3. Fen dịch bằng công cụ khác, **chỉ điền cột TIENG_VIET** (không đổi ID, thời gian, số dòng).
-  4. Đặt file vào `Video gốc\kich_ban\TenPhim.xlsx` → VietDub kiểm tra file → lồng tiếng.
-  Thời gian do chính VietDub đo trên video → khớp hoàn toàn với hộp che phụ đề và lúc nhân vật mở miệng.
-- **Cách B — Excel ngoài tự có thời gian:** nhận được; thời gian được đối chiếu với mốc VietDub đo trên video,
-  câu nào lệch quá 0,5 giây bị liệt kê trong báo cáo.
-- **Cách C — file phụ đề `.srt` tiếng Việt** từ phần mềm khác: đặt `TenPhim.vi.srt` cạnh video, VietDub đổi
-  sang dạng Excel chuẩn rồi xử lý như cách B.
+### 8.1 Quy trình
+1. Fen thả video vào `Video gốc`.
+2. VietDub (lượt 1) quét chữ + nghe tiếng, **không dịch**, xuất vào `1. Can dich\`:
+   - `TenPhim [VD0007].xlsx` — file cần dịch (mục 8.2). `VD0007` là **mã phim** do VietDub đặt, dùng để nhận ra
+     bản dịch trả về là của video nào, kể cả khi AI đổi tên file.
+   - `TenPhim [VD0007].txt` — cùng nội dung dạng chữ, chia sẵn từng phần 150 câu để dán vào khung chat.
+   Video chuyển sang **"Chờ bản dịch"** (không chiếm lượt, video khác vẫn chạy).
+3. Fen mở ChatGPT hoặc Claude, gửi file Excel (hoặc dán từng phần của file .txt) kèm **câu lệnh mẫu** (mục 8.4 — có
+   sẵn trong sheet HUONG_DAN của file Excel).
+4. Fen lưu bản dịch vào `2. Da dich\` — **tên gì cũng được**:
+   - AI trả file Excel → tải về, lưu vào `2. Da dich\`.
+   - AI trả chữ → mở Notepad, dán vào, lưu thành file `.txt` trong `2. Da dich\`. Phim dài thì mỗi phần một file,
+     hoặc dán nối tiếp vào cùng một file.
+5. VietDub tự thấy file mới → nhận ra của video nào (mục 8.3) → ghép theo ID → kiểm tra (mục 8.6):
+   - Đủ câu, không lỗi nặng → video vào **cuối** hàng chờ → lượt 2: lồng tiếng, phụ đề, ghép video → `Video thành
+     phẩm`. File bản dịch đã dùng được cất vào `2. Da dich\_da_dung\`.
+   - Chưa đủ câu → vẫn "Chờ bản dịch", hiện "đã nhận 300/750 câu, còn thiếu ID 301–750".
+   - Có lỗi nặng → vẫn "Chờ bản dịch", xuất `TenPhim [VD0007].kiem_tra.xlsx` vào `2. Da dich\` chỉ rõ từng dòng sai.
 
-Với cách B, C: VietDub vẫn quét chữ Trung trên hình để biết chỗ đặt hộp che.
+**Thời gian, hộp che, mốc nói luôn lấy từ chính VietDub đo trên video.** Từ file trả về, VietDub chỉ lấy **ID** và
+**tiếng Việt** — AI có làm lệch cột thời gian hay sửa cột tiếng Trung cũng không ảnh hưởng.
 
-### 8.2 Excel chuẩn (sheet `LOI_THOAI`, dòng 1 là tiêu đề)
+### 8.2 File cần dịch (VietDub xuất ra)
+Sheet `DICH`:
 
-| Cột | Bắt buộc | Định dạng / ý nghĩa |
-|---|---|---|
-| ID | Có | Số nguyên, không trùng. Không đổi khi dịch |
-| BAT_DAU | Có | `00:01:23,450` (giờ:phút:giây,mili) |
-| KET_THUC | Có | Như trên, lớn hơn BAT_DAU |
-| TIENG_TRUNG | Nên có | Đối chiếu, chống lặp, che phụ đề |
-| TIENG_VIET | Có | Chữ hiện trên phụ đề |
-| LOI_DOC | Không | Câu để lồng tiếng nếu muốn khác phụ đề (ví dụ ngắn hơn). Trống = đọc TIENG_VIET |
-| NHAN_VAT | Nên có | Người nói (tên Hán-Việt), giúp xưng hô đúng |
-| THOAI_TU / THOAI_DEN | Không | Lúc miệng bắt đầu / thôi nói. Trống = VietDub tự đo |
-| SO_TIENG_TOI_DA | Không | VietDub tự điền khi xuất; chỉ để tham khảo |
-| LONG_TIENG | Không | `KHONG` = chỉ hiện phụ đề, không đọc (biển hiệu, bài hát) |
-| GHI_CHU | Không | VietDub bỏ qua |
+| Cột | Nội dung |
+|---|---|
+| ID | Số thứ tự câu (không được đổi) |
+| THOI_GIAN | Lúc câu xuất hiện, để fen dò khi cần |
+| TIENG_TRUNG | Lời Trung (từ quét chữ / nghe tiếng — **có thể sai chữ**) |
+| SO_TIENG_TOI_DA | Số tiếng Việt tối đa để đọc kịp (mục 9) |
+| TIENG_VIET | **Để trống — chỗ điền bản dịch** |
+| GHI_CHU | Tùy ý, VietDub bỏ qua |
 
-Các cột của bản cũ (`BAT_DAU_GIAY`, `KET_THUC_GIAY`, `BBOX_*`, `NGUON`, `CO_CHE`…) vẫn đọc được.
+Sheet `HUONG_DAN`: các bước 3–4 ở trên + **câu lệnh mẫu** (mục 8.4) đã điền sẵn mã phim và tên phim, chỉ việc chép.
+Sheet `THONG_TIN`: mã phim, tên video, số câu, ngày xuất.
 
-### 8.3 Quy tắc viết lời Việt (máy đọc nguyên văn từng chữ)
+### 8.3 Nhận ra bản dịch là của video nào
+Theo thứ tự: (1) **mã phim** `[VD0007]` có trong tên file hoặc trong nội dung; (2) tên file trùng tên phim;
+(3) so nội dung: bộ ID và lời Trung (nếu có) khớp với đúng một video đang "Chờ bản dịch". Không nhận ra được, hoặc
+khớp nhiều video → báo trên giao diện + nhật ký, **không đoán bừa**.
+
+Định dạng nhận được:
+- **Excel** (bất kỳ tên, sheet nào có cột `ID` và `TIENG_VIET`; cũng nhận tiêu đề "Tiếng Việt", "Bản dịch").
+- **Chữ (.txt)**: mỗi dòng `ID | câu tiếng Việt` (cũng nhận `ID. câu`, `ID: câu`, `ID<Tab>câu`). Dòng không bắt đầu
+  bằng số thì bỏ qua (lời chào, giải thích của AI...).
+- **Nhiều file / nhiều phần** cho cùng một video → ghép theo ID; cùng một ID có ở nhiều file thì lấy file mới nhất.
+
+### 8.4 Câu lệnh mẫu cho ChatGPT / Claude
+(Có sẵn trong sheet `HUONG_DAN`, đã điền mã phim, tên phim.)
+```
+Bạn là biên dịch viên lồng tiếng phim Trung Quốc cho khán giả Việt Nam.
+Mã phim: [VD0007] · Tên phim: {tên phim}
+Tôi gửi lời thoại tiếng Trung của phim (file Excel, hoặc dán từng phần). Mỗi câu gồm: ID, lời Trung, số tiếng tối đa.
+
+TRƯỚC KHI DỊCH (không cần in ra): đọc hết lời thoại, tự xác định thể loại, thời đại, các nhân vật và ai xưng hô với
+ai thế nào; giữ nhất quán suốt phim.
+
+QUY TẮC:
+1. Dịch thoát ý, nói tự nhiên khi đọc thành tiếng; hạn chế tối đa ẩn dụ, điển tích — nói thẳng ý thật.
+2. Giọng văn đúng thể loại và thời đại. Phim cổ trang: không dùng từ hiện đại (thành phố, anh ấy, tôi, ok...).
+   Phim hiện đại: không dùng từ cổ.
+3. Xưng hô đúng thân phận và quan hệ người nói – người nghe, giữ nhất quán (vd vua: trẫm – khanh; quan: thần – bệ hạ).
+4. Tên người, địa danh, chức tước dùng âm Hán-Việt (陈长命 → Trần Trường Mệnh, 锦衣卫 → Cẩm Y Vệ). Không dùng pinyin.
+5. Mỗi câu KHÔNG vượt số tiếng tối đa (số tiếng = số chữ cách nhau bởi dấu cách). Thiếu chỗ thì bỏ từ đệm, giữ ý chính.
+6. Viết để máy đọc: số viết bằng chữ (5万 → năm vạn), không ngoặc, không chú thích, không viết tắt, không ghi tên
+   người nói, không emoji.
+7. Từ lặp (好好好, 走走走) dịch một lần, trừ khi lặp có nghĩa.
+8. Lời Trung do máy nhận dạng nên CÓ THỂ SAI chữ: suy theo ngữ cảnh mà dịch đúng ý (vd 既往不各 thực ra là 既往不咎).
+9. Không gộp, không tách, không bỏ câu nào. Giữ nguyên ID.
+
+CÁCH TRẢ LỜI:
+- Nếu bạn tạo được file Excel: trả lại đúng file đó, điền cột TIENG_VIET, giữ nguyên các cột khác.
+- Nếu không: trả lời bằng chữ, dòng đầu ghi đúng [VD0007], sau đó mỗi dòng: ID | câu tiếng Việt
+- Phim dài: dịch lần lượt từng phần 150 câu, hết mỗi phần thì dừng, chờ tôi nhắn "tiếp".
+```
+Câu lệnh có thể chỉnh sau khi fen chạy thử vài phim thật.
+
+### 8.5 Quy tắc viết lời Việt (máy đọc nguyên văn từng chữ)
 - Một dòng = một người nói. Hai người trong một dòng → tách thành hai dòng.
 - Không ngoặc, không "(cười)", không "A:" đầu câu, không emoji, không viết tắt.
 - Số viết bằng chữ: "ba trăm lượng", "năm Thiên Bảo thứ mười".
@@ -180,12 +236,34 @@ Các cột của bản cũ (`BAT_DAU_GIAY`, `KET_THUC_GIAY`, `BBOX_*`, `NGUON`, 
 - Không vượt SO_TIENG_TOI_DA.
 - Phụ đề: tối đa 42 ký tự/dòng, 2 dòng, tối đa 17 ký tự/giây (theo chuẩn phụ đề tiếng Việt của Netflix).
 
-### 8.4 Bộ kiểm tra file khi nhập
-- **Lỗi nặng → không chạy, báo từng dòng:** thiếu cột bắt buộc, thiếu thời gian, KET_THUC ≤ BAT_DAU,
-  ID trùng, thời gian hai dòng chồng nhau quá 0,3 giây, file đang mở trong Excel (bị khóa).
-- **Cảnh báo → vẫn chạy, ghi báo cáo:** quá số tiếng, còn chữ Hán, có ngoặc/ký tự lạ, dòng trùng nội dung,
-  số viết bằng chữ số.
-- Kết quả kiểm tra hiện trên giao diện + lưu `TenPhim.kiem_tra.xlsx` (cột "Lỗi" tô đỏ / "Cảnh báo" tô vàng).
+### 8.6 Bộ kiểm tra bản dịch
+- **Lỗi nặng → chưa chạy lượt 2, báo từng dòng:** ID lạ (không có trong file cần dịch), ID trùng trong cùng một
+  file mà nội dung khác nhau, file đang mở trong Excel (bị khóa — chờ rồi đọc lại), file hỏng không đọc được.
+- **Chưa đủ câu** → không phải lỗi: tiếp tục chờ, hiện số câu còn thiếu.
+- **Cảnh báo → vẫn chạy, ghi báo cáo:** quá số tiếng, còn chữ Hán, có ngoặc / ký tự lạ / emoji, chữ số chưa viết
+  thành chữ, câu trống.
+- Câu quá số tiếng vẫn được lồng theo mục 9.3 (rút gọn không được thì tăng tốc tối đa 1,35, cắt đuôi + "CẦN SỬA").
+
+### 8.7 Cách phụ (giữ từ bản trước)
+- Đặt `TenPhim.xlsx` theo **Excel chuẩn** (bảng dưới) vào `Video gốc\kich_ban\` trước khi thả video → bỏ qua lượt
+  chờ bản dịch, lồng tiếng luôn (thời gian lấy từ file, đối chiếu với mốc đo trên video, lệch > 0,5 giây thì báo).
+- `TenPhim.vi.srt` tiếng Việt cạnh video → đổi sang Excel chuẩn rồi xử lý như trên.
+
+Excel chuẩn (sheet `LOI_THOAI`, dòng 1 là tiêu đề):
+
+| Cột | Bắt buộc | Định dạng / ý nghĩa |
+|---|---|---|
+| ID | Có | Số nguyên, không trùng |
+| BAT_DAU / KET_THUC | Có | `00:01:23,450` (giờ:phút:giây,mili), KET_THUC > BAT_DAU |
+| TIENG_TRUNG | Nên có | Đối chiếu, chống lặp, che phụ đề |
+| TIENG_VIET | Có | Chữ hiện trên phụ đề |
+| LOI_DOC | Không | Câu để lồng tiếng nếu muốn khác phụ đề. Trống = đọc TIENG_VIET |
+| NHAN_VAT | Nên có | Người nói (tên Hán-Việt) |
+| THOAI_TU / THOAI_DEN | Không | Lúc miệng bắt đầu / thôi nói. Trống = VietDub tự đo |
+| LONG_TIENG | Không | `KHONG` = chỉ hiện phụ đề, không đọc (biển hiệu, bài hát) |
+| GHI_CHU | Không | VietDub bỏ qua |
+
+Các cột của bản cũ (`BAT_DAU_GIAY`, `KET_THUC_GIAY`, `BBOX_*`, `NGUON`, `CO_CHE`…) vẫn đọc được.
 
 ## 9. Khớp thời gian tiếng Việt với tiếng Trung
 
@@ -239,7 +317,11 @@ là thước đo chính. Bản cũ đếm ký tự (18 ký tự/giây) → sai n
 7. **Báo cáo:** liệt kê câu cần xem + lý do; trên giao diện fen **nghe thử từng câu, sửa chữ, bấm "Tạo lại câu này"**
    → chỉ tạo lại và ghép lại câu đó, không chạy lại cả phim.
 
-## 11. Dịch bằng Groq
+## 11. Dịch bằng Groq — TẠM HOÃN (08/12 chiều)
+
+> Dịch ngoài (mục 8) là quy trình chính. Thiết kế dưới đây giữ lại để làm sau, khi muốn VietDub tự dịch. Công cụ
+> thử nguồn dịch (`THU_MODEL.bat`, 4 nguồn) và nhánh `gd2-1c-chuyen-huong` (tự chuyển model khi quá tải) giữ nguyên
+> để phát triển tiếp.
 
 ### 11.1 Model
 - Chính: **`openai/gpt-oss-120b`** (chính thức). Dự phòng trong Groq: **`openai/gpt-oss-20b`**.
@@ -337,20 +419,22 @@ Prompt 2 cũng dùng được với công cụ dịch bên ngoài (cách A, mụ
 
 ## 12. Giao diện
 
-- **Góc trên:** số phiên bản · trạng thái nguồn dịch · nút mở thư mục `Video gốc`.
+- **Góc trên:** số phiên bản · nút mở thư mục `Video gốc`, `1. Can dich`, `2. Da dich`.
 - **Bảng điều khiển:** mọi video (kể cả đang chép, trong hàng chờ, đã loại bỏ), cột: số thứ tự, tên, trạng thái,
   bước hiện tại + %, thời gian còn lại ước tính, nút (mục 5).
 - **Chi tiết video:** từng bước, nhật ký riêng của video đó, bảng "câu cần sửa" (nghe thử, sửa chữ,
-  "Tạo lại câu này"), tải Excel lời thoại / hồ sơ phim.
+  "Tạo lại câu này"), tải Excel lời thoại.
+- **Video "Chờ bản dịch":** 📂 mở file cần dịch · 📋 chép câu lệnh mẫu (mục 8.4) · **ô dán bản dịch** (dán thẳng câu
+  trả lời của ChatGPT / Claude, khỏi phải lưu file .txt) · số câu đã nhận / còn thiếu · kết quả kiểm tra.
 - **Nhật ký chung:** như bản cũ.
-- **Cài đặt:** API key (chỉ hiện `gsk_••••1234`) + nút **"Thử key"** · chọn model từ danh sách Groq trả về ·
-  hiệu chuẩn giọng · tốc độ tối đa (mặc định 1,35) · công tắc "Nghe lại kiểm tra giọng" (mặc định tắt) · cổng mạng.
+- **Cài đặt:** hiệu chuẩn giọng · tốc độ tối đa (mặc định 1,35) · công tắc "Nghe lại kiểm tra giọng" (mặc định
+  tắt) · cổng mạng. *(Phần API key / chọn model chỉ cần khi dịch tự động được bật lại — mục 11.)*
 - **Dọn dẹp:** như bản cũ.
 
 ## 13. Kiểm thử
 
 ### 13.1 Test tự động trên GitHub (máy Windows của GitHub, mỗi lần sửa code)
-Dùng video mẫu 10 giây đi kèm + chế độ dịch giả + giọng giả. Không cần API key.
+Dùng video mẫu 10 giây đi kèm + giọng giả. Không cần API key.
 
 | # | Kịch bản | Kết quả phải đạt |
 |---|---|---|
@@ -365,11 +449,16 @@ Dùng video mẫu 10 giây đi kèm + chế độ dịch giả + giọng giả. 
 | S9 | Video hỏng | "Lỗi — cần xem" ngay, không thử lại |
 | S10 | Lỗi tạm thời giả lập 3 lần | Thử lại 3 lần đúng khoảng cách rồi "Lỗi — cần xem" |
 | S11 | File đang bị khóa khi di chuyển | Chờ và thử lại, không văng lỗi |
-| S12 | Nhập Excel ngoài (đúng / sai từng kiểu) | Kiểm tra báo đúng từng dòng lỗi |
+| S12 | Nhập bản dịch có lỗi (ID lạ, ID trùng khác nội dung, file hỏng, file đang mở) | Báo đúng từng dòng, chưa chạy lượt 2 |
+| S17 | Khứ hồi trọn vẹn: thả video → xuất file cần dịch → "Chờ bản dịch" → thả Excel đã dịch **bị AI đổi tên** | Nhận đúng video theo mã phim, lồng tiếng xong; file đã dùng vào `_da_dung` |
+| S18 | Bản dịch dạng chữ (.txt), chia **nhiều phần** ở nhiều file, lẫn lời chào của AI | Ghép đủ theo ID, bỏ qua dòng thừa |
+| S19 | Bản dịch thiếu câu | Vẫn "Chờ bản dịch", báo đúng các ID còn thiếu; thả phần còn lại thì chạy tiếp |
+| S20 | File không nhận ra của video nào / khớp 2 video | Báo rõ, không đoán bừa, không chạy |
+| S21 | Video "Chờ bản dịch" không chiếm lượt | Video khác vẫn chạy bình thường trong lúc chờ |
 | S13 | Câu dài hơn chỗ trống | Không có đoạn chồng tiếng nào trong rãnh giọng; câu bị cắt có giảm dần âm lượng và nằm trong báo cáo "CẦN SỬA" |
 | S14 | Giọng giả cố tình đọc lặp từ, công tắc nghe lại BẬT | Bị phát hiện và tạo lại |
 | S14b | Như S14, công tắc TẮT | Không chạy bước nghe lại; video vẫn xuất bình thường |
-| S15 | Lưu key giữa chừng | Lô dịch kế tiếp dùng key mới |
+| S15 | *(Hoãn cùng mục 11)* Lưu key giữa chừng | Lô dịch kế tiếp dùng key mới |
 | S16 | Đường dẫn có dấu tiếng Việt và khoảng trắng | Chạy bình thường |
 
 ### 13.2 `KIEM_TRA.bat` trên máy fen
@@ -390,7 +479,7 @@ giọng mẫu, mô hình OCR/ASR/TTS, chạy thử video mẫu 10 giây) + số 
 |---|---|---|---|
 | **GĐ0** | Bản mô tả này | File này | Fen duyệt + chốt các mục ở 16 |
 | **GĐ1** | Lõi mới: một cách chạy, SQLite, hàng chờ, điều phối, tiến trình con, thử lại, an toàn file — chạy với **đường ống giả** | Bảng kết quả test S2–S11, S16 trên Windows của GitHub | Tất cả ĐẠT |
-| **GĐ2** | Gắn lại các bước thật; lưu tiến độ OCR; sửa gộp câu + xếp lịch giọng; nghe lại giọng; Excel ngoài; dịch 3 lượt | `KIEM_TRA.bat` + video mẫu | ĐẠT trên máy fen; S1, S12–S15 ĐẠT |
+| **GĐ2** | Gắn lại các bước thật; lưu tiến độ OCR; sửa gộp câu + xếp lịch giọng; **dịch ngoài (xuất / nhận / ghép / kiểm tra bản dịch, trạng thái "Chờ bản dịch")**; nghe lại giọng. *(Dịch 3 lượt tự động: hoãn)* | `KIEM_TRA.bat` + video mẫu | ĐẠT trên máy fen; S1, S12–S14, S17–S21 ĐẠT |
 | **GĐ3** | Giao diện mới (mục 12) | Bản dùng thật | Fen chạy 2–3 phim thật theo danh sách kiểm tra |
 | **GĐ4** | `CAP_NHAT.bat`, chuyển dữ liệu bản cũ, chuyển key sang `bi_mat.yaml` | Bản phát hành chính thức | Cập nhật từ v15 không mất gì |
 
@@ -407,3 +496,13 @@ Mỗi GĐ: xong → fen kiểm trên máy → mới qua GĐ sau.
 | Q5 | Phụ đề hiện bản nào | **TIENG_VIET đầy đủ** |
 | Q6 | Thử 2 model Groq trên 50 câu thật trước GĐ2 | **Có** |
 | Q7 | Nhiều giọng theo nhân vật | **Để sau GĐ4** |
+
+**Đổi hướng 08/12 chiều** (chờ fen duyệt phần sửa của bản mô tả):
+
+| # | Câu hỏi | Fen chốt |
+|---|---|---|
+| D1 | Mọi video mặc định đi đường dịch ngoài? | **Đúng** |
+| D2 | Hai thư mục `1. Can dich` / `2. Da dich`? | **Ok** |
+| D3 | Công cụ dịch ngoài | **ChatGPT, Claude** |
+| D4 | Nhánh `gd2-1c-chuyen-huong` (tự chuyển model khi quá tải) | **Giữ nguyên**, để phát triển tiếp |
+| Q3, Q6 | (Hồ sơ phim dịch luôn; thử model Groq) | Không còn áp dụng cho quy trình chính — đi cùng mục 11 |
