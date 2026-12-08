@@ -207,8 +207,12 @@ class Luot1:
         engine_gh = engine.gioi_han or "mặc định"
         del engine
         gc.collect()
-        return (f"{len(segs)} câu chữ; đọc {tk.get('so_lan_ocr', 0)} / {tk.get('so_khung', 0)} khung "
-                f"({so_doan} đoạn, giới hạn tìm chữ {engine_gh})")
+        bo = ""
+        if tk.get("so_dong_bo"):
+            bo = f"; bỏ {tk['so_dong_bo']} dòng chữ ngoài phụ đề (vd: {' | '.join(tk.get('vi_du_bo', [])[:3])})"
+        return (f"{len(segs)} câu chữ; {tk.get('so_khung', 0)} khung: tìm chữ {tk.get('so_lan_ocr', 0)} lần, "
+                f"đọc lại tại chỗ {tk.get('so_lan_doc_lai', 0)} lần ({so_doan} đoạn, giới hạn tìm chữ {engine_gh})"
+                + bo)
 
     # ---------------- 3. nghe tiếng ----------------
     def _tach_am(self) -> Path:
@@ -239,11 +243,13 @@ class Luot1:
         wav = self._tach_am()
         self._tien_do("nghe_tieng", 10)
         thu = [dong_co] + [e for e in ("funasr", "whisper") if e != dong_co]
-        thieu, loi = [], []
+        thieu, loi, rong, chan_doan = [], [], [], {}
         for e in thu:
             ham = m_asr._funasr if e == "funasr" else m_asr._whisper
+            cd: dict = {}
+            t0 = time.time()
             try:
-                segs = ham(wav, self.cfg)
+                segs = ham(wav, self.cfg, cd)
             except ImportError as ex:
                 thieu.append(f"{e}: {ex}")
                 continue
@@ -253,8 +259,22 @@ class Luot1:
             except Exception as ex:                   # tải mô hình lần đầu bị đứt mạng, lỗi đọc file...
                 loi.append(f"{e}: {str(ex)[:200]}")
                 continue
+            chan_doan[e] = {**cd, "so_cau": len(segs), "giay": round(time.time() - t0, 1)}
+            self._ghi("nghe_tieng_chan_doan.json", chan_doan)
+            self._ghi_log(f"NGHE_TIENG {e} {json.dumps(chan_doan[e], ensure_ascii=False)}")
+            if not segs:
+                # Video có tiếng mà ra 0 câu: thử bộ còn lại (bản v15 cũng làm vậy — 08/12 bản mới quên bước này)
+                rong.append(e)
+                self.in_ra(f"    {e} nghe ra 0 câu ({json.dumps(cd, ensure_ascii=False)}) — thử bộ khác")
+                self._tien_do("nghe_tieng", 50)
+                continue
             self._ghi("nghe_tieng.json", [asdict(s) for s in segs])
-            return f"{len(segs)} câu nói (bằng {e})"
+            them = f"; {', '.join(rong)} ra 0 câu" if rong else ""
+            return f"{len(segs)} câu nói (bằng {e}{them})"
+        if rong and not loi:
+            # Mọi bộ đều chạy được nhưng không nghe ra câu nào: vẫn đi tiếp bằng chữ trên hình, nhưng ghi rõ.
+            self._ghi("nghe_tieng.json", [])
+            return f"0 câu nói — CẢNH BÁO: {', '.join(rong)} đều không nghe ra câu nào"
         if thieu and not loi:
             raise can_xem("nghe_tieng", "Chưa cài bộ nhận dạng giọng nói (FunASR / faster-whisper).",
                           "Chạy CAI_DAT.bat rồi bấm 'Làm lại từ đầu'. Chi tiết: " + " | ".join(thieu))
