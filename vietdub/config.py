@@ -12,7 +12,7 @@ DEFAULTS = {
                "toc_do_giong_tam": 5.0,       # số tiếng/giây TẠM khi chưa hiệu chuẩn giọng (phần 2.3b)
                "toc_do_tieng_trung": 4.0,     # chưa có mốc nói: ước thời lượng nói = số chữ Hán / chừng này (chữ/giây)
                "he_so_so_tieng": 1.1,
-               "so_cau_moi_phan": 150},       # file .txt chia phần để dán vào khung chat
+               "so_cau_moi_phan": 150, "doan_nghe_giay": 600},       # file .txt chia phần để dán vào khung chat
     "auto": {"export_script_xlsx": True, "require_script": False},
     "watch": {"retry_failed_after_seconds": 60},
     "asr": {"enabled": True, "engine": "funasr", "language": "zh", "device": "cpu", "hub": "hf",

@@ -31,13 +31,27 @@ def extract_audio(ffmpeg: str, video: Path, out_wav: Path, sr: int = 16000) -> P
     return out_wav
 
 
+# Mô hình đã nạp, giữ lại để nghe nhiều đoạn liên tiếp không phải nạp lại (mỗi lần nạp mất vài giây tới vài chục giây)
+_MO_HINH: dict = {}
+
+
+def bo_mo_hinh() -> None:
+    """Giải phóng các mô hình đã nạp (đổi cách nghe / nghe xong)."""
+    _MO_HINH.clear()
+    gc.collect()
+
+
 def _funasr(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg]:
     """chan_doan (không bắt buộc): ghi lại FunASR trả về những gì — để biết vì sao ra 0 câu."""
     from funasr import AutoModel
     # hub="hf" tải mô hình từ Hugging Face thay vì ModelScope (thường nhanh hơn nhiều ở VN/ĐNA);
     # chỉ ảnh hưởng lần tải đầu tiên, có thể đổi lại "ms" trong config.yaml (asr.hub) nếu cần.
-    model = AutoModel(model="paraformer-zh", vad_model="fsmn-vad", punc_model="ct-punc",
-                      device=cfg["asr"]["device"], hub=cfg["asr"].get("hub", "hf"), disable_update=True)
+    khoa = ("funasr", cfg["asr"].get("hub", "hf"), cfg["asr"]["device"])
+    model = _MO_HINH.get(khoa)
+    if model is None:
+        model = _MO_HINH[khoa] = AutoModel(model="paraformer-zh", vad_model="fsmn-vad", punc_model="ct-punc",
+                                           device=cfg["asr"]["device"], hub=cfg["asr"].get("hub", "hf"),
+                                           disable_update=True)
     res = model.generate(input=str(wav), batch_size_s=300, sentence_timestamp=True)
     if chan_doan is not None:
         chan_doan["hub"] = cfg["asr"].get("hub", "hf")
@@ -93,7 +107,10 @@ def _funasr(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg]
 def _whisper(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg]:
     from faster_whisper import WhisperModel
     a = cfg["asr"]
-    model = WhisperModel(a["whisper_model"], device=a["device"], compute_type=a["whisper_compute"])
+    khoa = ("whisper", a["whisper_model"], a["device"], a["whisper_compute"])
+    model = _MO_HINH.get(khoa)
+    if model is None:
+        model = _MO_HINH[khoa] = WhisperModel(a["whisper_model"], device=a["device"], compute_type=a["whisper_compute"])
     it, info = model.transcribe(str(wav), language=a["language"], vad_filter=True, beam_size=5,
                                 initial_prompt="以下是普通话的句子。")
     segs = [AsrSeg(float(s.start), float(s.end), s.text.strip()) for s in it if s.text.strip()]
@@ -103,8 +120,6 @@ def _whisper(wav: Path, cfg: dict, chan_doan: dict | None = None) -> list[AsrSeg
             if v is not None:
                 chan_doan[k] = round(v, 2) if isinstance(v, float) else v
         chan_doan["mo_hinh"] = a["whisper_model"]
-    del model
-    gc.collect()
     return segs
 
 
@@ -114,7 +129,10 @@ def transcribe(wav: Path, cfg: dict) -> list[AsrSeg]:
     for eng in order:
         try:
             log.info("Nhận dạng giọng nói bằng %s ...", eng)
-            segs = (_funasr if eng == "funasr" else _whisper)(wav, cfg)
+            try:
+                segs = (_funasr if eng == "funasr" else _whisper)(wav, cfg)
+            finally:
+                bo_mo_hinh()
             if segs:
                 return segs
             log.warning("%s không trả về câu nào", eng)

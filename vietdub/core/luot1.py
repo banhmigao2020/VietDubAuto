@@ -35,6 +35,10 @@ class LoiTamThoi(Exception):
     pass
 
 
+class _NgheRac(Exception):
+    """Nghe ra chữ không phải tiếng Trung ngay từ các đoạn đầu."""
+
+
 class LoiCanXem(Exception):
     pass
 
@@ -317,8 +321,18 @@ class Luot1:
             cfg_thu = {**self.cfg, "asr": {**a, "hub": h}} if e == "funasr" else self.cfg
             cd: dict = {}
             t0 = time.time()
+            m_asr.bo_mo_hinh()                          # đổi cách nghe: trả RAM của mô hình cũ
             try:
-                segs = ham(wav, cfg_thu, cd)
+                segs = self._nghe_theo_doan(ham, wav, cfg_thu, cd, f"{e}_{h}" if h else e, ten)
+            except _NgheRac as ex:
+                # đoạn đầu đã ra chữ không phải tiếng Trung: đổi cách ngay, không chờ nghe hết phim
+                rac.append(ten)
+                cd["chu_dau"] = str(ex)
+                chan_doan[ten] = {**cd, "giay": round(time.time() - t0, 1), "dung_som": True}
+                self._ghi("nghe_tieng_chan_doan.json", chan_doan)
+                self.in_ra(f"    {ten} nghe ra chữ không phải tiếng Trung ('{ex}') — thử cách khác")
+                self._tien_do("nghe_tieng", 10)
+                continue
             except ImportError as ex:
                 thieu.append(f"{e}: {ex}")
                 continue
@@ -352,6 +366,8 @@ class Luot1:
                 ghi_nguyen_tu(f_tot, json.dumps({"dong_co": e, "hub": h, "luc": time.strftime("%d/%m/%Y %H:%M")}))
             except OSError:
                 pass
+            m_asr.bo_mo_hinh()
+            shutil.rmtree(self.thu_muc / "nghe_tieng", ignore_errors=True)   # các đoạn tạm: đã gộp vào nghe_tieng.json
             e = ten
             self._ghi("nghe_tieng.json", [asdict(s) for s in segs])
             hong = [f"{x} ra 0 câu" for x in rong] + [f"{x} ra chữ không phải tiếng Trung" for x in rac]
@@ -368,6 +384,83 @@ class Luot1:
         raise tam_thoi("nghe_tieng", "Nhận dạng giọng nói bị lỗi: " + " | ".join(loi + thieu),
                        "VietDub sẽ tự thử lại. Nếu vẫn lỗi: kiểm tra mạng (lần đầu phải tải mô hình) rồi bấm "
                        "'Làm lại từ đầu'.")
+
+    # --- nghe theo đoạn: phim dài có tiến độ thật, tắt ngang thì nghe tiếp, chữ rác thì đổi cách sớm ---
+    def _cac_doan_nghe(self, wav: Path) -> list[tuple[float, float]]:
+        """Chia âm thanh thành các đoạn ~doan_nghe_giay; mỗi chỗ cắt chọn chỗ lặng nhất trong ±20 giây quanh mốc
+        để không cắt ngang câu nói. Lưu lại để nghe tiếp (kể cả bằng cách khác) dùng đúng các đoạn cũ."""
+        import wave
+
+        import numpy as np
+        f = self.thu_muc / "nghe_tieng" / "cac_doan.json"
+        cu = self._doc(f, None)
+        if cu:
+            return [(float(a), float(b)) for a, b in cu]
+        doan = float(self.cfg["luot_1"].get("doan_nghe_giay", 600))
+        ngan, tim = min(60.0, doan * 0.5), min(20.0, doan * 0.3)    # đoạn ngắn nhất · khoảng tìm chỗ lặng
+        with wave.open(str(wav), "rb") as w:
+            sr, n = w.getframerate(), w.getnframes()
+            tong = n / sr
+            if w.getsampwidth() != 2 or w.getnchannels() != 1 or tong <= doan + ngan:
+                return [(0.0, tong)]
+            moc, t = [0.0], doan
+            while tong - t > ngan:                       # đoạn cuối quá ngắn thì gộp vào đoạn trước
+                a, b = max(moc[-1] + ngan, t - tim), min(tong, t + tim)
+                w.setpos(int(a * sr))
+                x = np.frombuffer(w.readframes(int((b - a) * sr)), dtype=np.int16).astype(np.float32)
+                khung = int(0.1 * sr)
+                m = len(x) // khung
+                cat = t
+                if m >= 5:
+                    nl = (x[:m * khung].reshape(m, khung) ** 2).mean(axis=1)
+                    cua_so = np.convolve(nl, np.ones(5), mode="valid")        # cửa sổ 0,5 giây
+                    cat = a + (int(np.argmin(cua_so)) + 2.5) * 0.1
+                moc.append(round(cat, 2))
+                t = cat + doan
+            moc.append(tong)
+        ds = list(zip(moc[:-1], moc[1:]))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        ghi_nguyen_tu(f, json.dumps(ds))
+        return ds
+
+    def _nghe_theo_doan(self, ham, wav: Path, cfg_thu: dict, cd: dict, khoa: str, ten: str) -> list:
+        from ..asr import AsrSeg
+        ds = self._cac_doan_nghe(wav)
+        if len(ds) == 1:
+            self._bao_tien_do(f"Nghe tiếng bằng {ten}", 10)
+            return ham(wav, cfg_thu, cd)
+        import wave
+        thu = self.thu_muc / "nghe_tieng" / khoa
+        thu.mkdir(parents=True, exist_ok=True)
+        segs: list = []
+        chu = ""
+        for k, (a, b) in enumerate(ds):
+            f = thu / f"doan_{k:04d}.json"
+            cu = self._doc(f, None)
+            if cu is None:
+                self._bao_tien_do(f"Nghe tiếng bằng {ten} — đoạn {k + 1}/{len(ds)}", 10 + int(88 * k / len(ds)))
+                tam = thu / "_doan_dang_nghe.wav"
+                with wave.open(str(wav), "rb") as w:
+                    sr = w.getframerate()
+                    w.setpos(int(a * sr))
+                    du_lieu = w.readframes(int((b - a) * sr))
+                    with wave.open(str(tam), "wb") as o:
+                        o.setparams(w.getparams())
+                        o.writeframes(du_lieu)
+                cd_doan: dict = {}
+                kq = ham(tam, cfg_thu, cd_doan)
+                if k == 0:
+                    cd.update(cd_doan)
+                cu = [{"start": round(x.start + a, 3), "end": round(x.end + a, 3), "text": x.text} for x in kq]
+                ghi_nguyen_tu(f, json.dumps(cu, ensure_ascii=False))
+                tam.unlink(missing_ok=True)
+            segs += [AsrSeg(float(x["start"]), float(x["end"]), str(x["text"])) for x in cu]
+            chu += "".join(str(x["text"]) for x in cu)
+            co_chu = len([c for c in chu if c.isalnum()])
+            if co_chu >= 30 and len(_HAN.findall(chu)) < 0.5 * co_chu:
+                raise _NgheRac(chu[:40])
+        cd["so_doan"] = len(ds)
+        return segs
 
     # ---------------- 4. gộp câu ----------------
     def gop_cau(self) -> str:

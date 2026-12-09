@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -81,6 +82,19 @@ def _dat(d: dict, khoa: str, gia_tri, cfg: dict) -> None:
     d[phan[-1]] = gia_tri
 
 
+_MA_MAU = re.compile(r"(?:\x1b|\ufffd)\[[0-9;?]*[A-Za-z]")
+
+
+def sach_nhat_ky(text: str) -> list[str]:
+    """Bỏ mã màu / thanh tiến độ của thư viện (vd '[34m', '[A', dòng ghi đè bằng \\r) cho dễ đọc."""
+    out = []
+    for dong in text.split("\n"):
+        dong = _MA_MAU.sub("", dong).split("\r")[-1].rstrip()
+        if dong.strip():
+            out.append(dong)
+    return out
+
+
 def doc_lich_su(cfg: dict) -> dict[str, float]:
     """Giây xử lý cho mỗi phút phim của từng bước, trung bình 10 lần gần nhất trên máy fen."""
     ten_sang_khoa = {ten: k for k, ten in BUOC_1 + BUOC_2}
@@ -119,7 +133,7 @@ def uoc_con_lai(v: dict, cfg: dict, lich_su: dict[str, float]) -> float | None:
         if (tm / f"xong_{k}").exists():
             continue
         moi = lich_su.get(k, MAC_DINH_GIAY_MOI_PHUT[k]) * dai
-        if v["buoc"] == ten:
+        if str(v["buoc"] or "").startswith(ten):        # vd "Nghe tiếng bằng funasr — đoạn 3/72"
             moi *= max(0.0, 1 - int(v["phan_tram"] or 0) / 100)
         con += moi
     return round(con)
@@ -172,7 +186,7 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
         p = Path(cfg["work_dir"]) / "nhat_ky_chung.txt"
         n = min(int(request.args.get("dong", 300)), 2000)
         try:
-            dong = p.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
+            dong = sach_nhat_ky(p.read_text(encoding="utf-8", errors="replace"))[-n:]
         except OSError:
             dong = []
         return jsonify({"dong": dong})
@@ -191,7 +205,7 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
                  "giay": (tg.get(k) or {}).get("giay"), "ghi_chu": (tg.get(k) or {}).get("ghi_chu", "")}
                 for k, ten in BUOC_1 + BUOC_2]
         try:
-            nk = (tm / "nhat_ky.txt").read_text(encoding="utf-8", errors="replace").splitlines()[-200:]
+            nk = sach_nhat_ky((tm / "nhat_ky.txt").read_text(encoding="utf-8", errors="replace"))[-200:]
         except OSError:
             nk = []
         return jsonify({"buoc": buoc, "nhat_ky": nk,
