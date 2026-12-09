@@ -22,6 +22,9 @@ import traceback
 from pathlib import Path
 
 from .fileops import ghi_nguyen_tu
+
+# Thanh tiến độ của thư viện nghe tiếng (tqdm) chỉ làm rác nhật ký: VietDub tự báo tiến độ theo đoạn
+os.environ.setdefault("TQDM_DISABLE", "1")
 from .luot1 import LoiCanXem, LoiTamThoi, Luot1
 
 MA_XONG, MA_LOI_TAM, MA_LOI_CAN_XEM, MA_MAT_CHA, MA_CHO_DICH = 0, 2, 3, 4, 5
