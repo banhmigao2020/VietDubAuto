@@ -25,6 +25,7 @@ DEFAULT_SUB = {
     "cover_color": "000000",
     "text_color": "FFFFFF",
     "use_speech_time_for_subs": False,
+    "che_cau_bo": False,             # câu ghi [BỎ] (watermark, quảng cáo...): có vẽ hộp che chữ Trung không
 }
 
 _CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]")
@@ -114,8 +115,8 @@ def _zh_extent(ln: Line, sc: dict, W: int, H: int) -> tuple[float, float, float,
 def fit_box(ln: Line, sc: dict, W: int, H: int, m: Measurer) -> tuple[list[str], tuple[int, int, int, int]]:
     """Trả (các dòng chữ Việt, hộp che x1,y1,x2,y2) vừa đủ che chữ Trung và chứa chữ Việt."""
     fs = m.fs
-    vi_lines = m.wrap(_clean(ln.vi), sc["max_text_width"] * W)
-    vi_w = max(m.width(t) for t in vi_lines)
+    vi_lines = m.wrap(_clean(ln.vi), sc["max_text_width"] * W) if ln.vi.strip() else []
+    vi_w = max((m.width(t) for t in vi_lines), default=0)
     vi_h = len(vi_lines) * fs * 1.2
     zcx, zcy, zw, zh = _zh_extent(ln, sc, W, H)
     box_w = max(vi_w, zw) + 2 * sc["pad_x"] * fs
@@ -127,7 +128,8 @@ def fit_box(ln: Line, sc: dict, W: int, H: int, m: Measurer) -> tuple[list[str],
     return vi_lines, (round(cx - box_w / 2), round(cy - box_h / 2), round(cx + box_w / 2), round(cy + box_h / 2))
 
 
-def build_ass(lines: list[Line], width: int, height: int, cfg: dict) -> str:
+def build_ass(lines: list[Line], width: int, height: int, cfg: dict, chi_che: set | None = None) -> str:
+    """chi_che: id các câu chỉ vẽ hộp che chữ Trung, không có chữ Việt (câu ghi [BỎ])."""
     sc = sub_cfg(cfg)
     fs = max(10, round(height * float(sc["font_size_ratio"])))
     m = Measurer(sc, fs)
@@ -149,7 +151,8 @@ def build_ass(lines: list[Line], width: int, height: int, cfg: dict) -> str:
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     for ln in lines:
-        if ln.no_speech or not ln.vi.strip():
+        chi = bool(chi_che) and ln.id in chi_che
+        if ln.no_speech or not (ln.vi.strip() or chi):
             continue
         s, e = _times(ln, bool(sc["use_speech_time_for_subs"]))
         if e <= s:
@@ -160,7 +163,8 @@ def build_ass(lines: list[Line], width: int, height: int, cfg: dict) -> str:
         if ln.cover:
             out.append(f"Dialogue: 0,{t0},{t1},Vi,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c{cover_c}\\1a{cover}}}"
                        f"m {x1} {y1} l {x2} {y1} {x2} {y2} {x1} {y2}{{\\p0}}")
-        out.append(f"Dialogue: 1,{t0},{t1},Vi,,0,0,0,,{{\\an5\\pos({cx},{cy})}}" + "\\N".join(vi_lines))
+        if not chi:
+            out.append(f"Dialogue: 1,{t0},{t1},Vi,,0,0,0,,{{\\an5\\pos({cx},{cy})}}" + "\\N".join(vi_lines))
     return "\n".join(out) + "\n"
 
 

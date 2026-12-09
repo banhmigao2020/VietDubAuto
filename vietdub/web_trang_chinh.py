@@ -44,6 +44,10 @@ CAI_DAT = [
     ("ocr.gioi_han_tim_chu", "Giới hạn ảnh khi tìm chữ (điểm ảnh)", "so", 0, 2000, 10,
      "960 = nhanh; 0 = như bản cũ (chậm ~8 lần)"),
     ("ocr.doc_lai_tai_cho", "Đọc lại chữ tại chỗ cũ khi chữ chưa đổi (nhanh hơn)", "bat_tat", None, None, None, ""),
+    ("ocr.chu_can_bo", "Chữ cần bỏ (watermark, logo kênh)", "ds_chu", None, None, None,
+     "Cách nhau bởi dấu phẩy, vd: 黑熊影视. Cắt khỏi câu; câu chỉ còn chữ đó thì bỏ hẳn. Áp dụng cho video quét chữ sau này"),
+    ("subtitle.che_cau_bo", "Che chữ Trung ở câu ghi [BỎ]", "bat_tat", None, None, None,
+     "Tắt = để nguyên hình gốc ở câu bỏ (watermark, quảng cáo)"),
     ("ocr.bo_chu_ngoai_phu_de", "Bỏ dòng chữ ngoài phụ đề (tiêu đề...)", "bat_tat", None, None, None,
      "Đã chốt phương án c"),
     ("luot_1.so_cau_moi_phan", "Số câu mỗi phần trong file .txt cần dịch", "so", 30, 500, 10, ""),
@@ -237,6 +241,11 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
             kieu, a, b = dinh_nghia[k]
             if kieu == "bat_tat":
                 x = bool(x)
+            elif kieu == "ds_chu":
+                ds = x if isinstance(x, list) else re.split(r"[,\n;，、]+", str(x or ""))
+                x = [str(t).strip() for t in ds if str(t).strip()]
+                if any(len(t) > 40 for t in x):
+                    return jsonify({"ok": False, "loi": f"'{k}': mỗi chữ cần bỏ tối đa 40 ký tự"}), 400
             else:
                 try:
                     x = float(x)
@@ -247,7 +256,7 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
                 if k in SO_NGUYEN:
                     x = int(round(x))
             hien = _lay(cfg, k)
-            if hien is not None and (hien == x if kieu == "bat_tat" else abs(float(hien) - x) < 1e-9):
+            if hien is not None and (hien == x if kieu in ("bat_tat", "ds_chu") else abs(float(hien) - x) < 1e-9):
                 continue                                  # không đổi -> không ghi đè config.yaml
             _dat(cu, k, x, cfg)
             _dat(cfg, k, x, cfg)                          # áp dụng ngay cho các trang đang xem
@@ -371,7 +380,7 @@ async function tai(){const j=await (await fetch('/api/cai_dat')).json();M=j.muc;
  document.getElementById('giong').innerHTML=(j.co_giong_mau?`Giọng mẫu: ${e(j.giong_mau)}`:`<span class="loi">Chưa có giọng mẫu: đặt file giọng 3–8 giây vào ${e(j.giong_mau)}</span>`)
   +'<br>'+(j.hieu_chuan?`Đã đo: <b>${j.hieu_chuan.tieng_moi_giay} tiếng/giây</b>, tạo mỗi câu ~${j.hieu_chuan.giay_tao_moi_cau} giây (ngày ${e(j.hieu_chuan.ngay)})`:'Chưa đo giọng — số tiếng tối đa đang dùng con số tạm 5 tiếng/giây');
  document.getElementById('ds').innerHTML=M.map((m,i)=>`<div class="muc"><label for="m${i}">${e(m.nhan)}</label>
-  ${m.kieu=='bat_tat'?`<input type="checkbox" id="m${i}" ${m.gia_tri?'checked':''}>`:`<input type="number" id="m${i}" min="${m.min}" max="${m.max}" step="${m.buoc}" value="${m.gia_tri}">`}
+  ${m.kieu=='bat_tat'?`<input type="checkbox" id="m${i}" ${m.gia_tri?'checked':''}>`:m.kieu=='ds_chu'?`<input type="text" id="m${i}" value="${e((m.gia_tri||[]).join(', '))}" style="width:150px">`:`<input type="number" id="m${i}" min="${m.min}" max="${m.max}" step="${m.buoc}" value="${m.gia_tri}">`}
   <span class="gc">${e(m.giai_thich)}</span></div>`).join('')}
 async function luu(){const body={};M.forEach((m,i)=>{const o=document.getElementById('m'+i);body[m.khoa]=m.kieu=='bat_tat'?o.checked:o.value});
  const j=await (await fetch('/api/cai_dat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();

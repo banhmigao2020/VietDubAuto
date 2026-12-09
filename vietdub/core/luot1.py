@@ -477,7 +477,9 @@ class Luot1:
                           "rồi bấm 'Làm lại từ đầu'.")
         self._ghi("cau.json", [asdict(l) for l in lines])
         co_moc_noi = sum(1 for l in lines if l.speak_start is not None)
-        sua = [f"{v} {k}" for k, v in (("câu nghe được trùng chữ trên hình (không thêm)", tk.get("bo_nghe_trung")),
+        sua = [f"{v} {k}" for k, v in (("câu chỉ có chữ cần bỏ (watermark)", tk.get("bo_chu_can_bo")),
+                                       ("câu đã cắt chữ cần bỏ", tk.get("cat_chu_can_bo")),
+                                       ("câu nghe được trùng chữ trên hình (không thêm)", tk.get("bo_nghe_trung")),
                                        ("lần gộp chữ nhấp nháy", tk.get("gop_chu_nhap_nhay")),
                                        ("chỗ mốc chồng nhau đã cắt", (tk.get("cat_moc_chu") or 0)
                                         + (tk.get("cat_moc_noi") or 0))) if v]

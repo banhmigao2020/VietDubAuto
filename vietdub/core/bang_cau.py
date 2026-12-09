@@ -45,6 +45,24 @@ def gop_cau(ocr: list[OcrSeg], asr: list[AsrSeg], cfg: dict, thong_ke: dict | No
     tk = thong_ke if thong_ke is not None else {}
     ocr = sorted(ocr, key=lambda s: (s.start, s.end))
 
+    # 0) chữ cần bỏ (watermark / logo kênh fen khai trong Cài đặt): cắt khỏi câu; câu không còn lời thoại thì bỏ hẳn
+    can_bo = [str(x).strip() for x in ((cfg.get("ocr") or {}).get("chu_can_bo") or []) if str(x).strip()]
+    if can_bo:
+        con = []
+        for s in ocr:
+            t = s.text
+            for x in can_bo:
+                t = t.replace(x, "")
+            if t != s.text:
+                t = t.strip(" \t，。、,.!?！？:：;；·-—|｜")
+                if not _HAN.search(t):
+                    tk["bo_chu_can_bo"] = tk.get("bo_chu_can_bo", 0) + 1
+                    continue
+                tk["cat_chu_can_bo"] = tk.get("cat_chu_can_bo", 0) + 1
+                s = OcrSeg(s.start, s.end, t, s.bbox)
+            con.append(s)
+        ocr = con
+
     # 1) gộp chữ nhấp nháy: hai câu chữ giống nhau, cách nhau < 0,5 giây
     chu: list[OcrSeg] = []
     for s in ocr:
