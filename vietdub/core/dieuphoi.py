@@ -517,6 +517,7 @@ class BoDieuPhoi(threading.Thread):
             except OSError:
                 pass
             cb = f", {len(kt['canh_bao'])} cảnh báo" if kt["canh_bao"] else ""
+            cb += f", bỏ {len(kt['bo'])} câu ghi [BỎ]" if kt.get("bo") else ""
             self._dung_ai(vid)
             self.kho.cap_nhat(vid, trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
                               buoc="", phan_tram=0,

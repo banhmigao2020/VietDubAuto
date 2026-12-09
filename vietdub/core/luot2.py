@@ -53,8 +53,11 @@ class Luot2(Luot1):
         """Bảng câu của lượt 1 + tiếng Việt đã nhận (chỉ lấy ID và tiếng Việt từ bản dịch — mục 8.1)."""
         cau = self._doc(self.thu_muc / "cau.json", [])
         bd = self._doc(self.thu_muc / "ban_dich.json", {}).get("cau", {})
+        from .ban_dich import la_cau_bo
         for c in cau:
             c["vi"] = str((bd.get(str(c["id"])) or {}).get("vi", "")).strip()
+            if la_cau_bo(c["vi"]):                  # [BỎ]: không lồng tiếng, không phụ đề, giữ nguyên tiếng gốc
+                c["vi"], c["bo"] = "", True
         return cau
 
     # ---------------- 1. tạo giọng (đệm từng câu) ----------------
@@ -147,7 +150,7 @@ class Luot2(Luot1):
         dem = float(dc.get("pad", 0.15))
         cua_so = []
         for c in self._cau():
-            if c.get("zh") and (c.get("vi") or c.get("speak_start") is not None):
+            if c.get("zh") and not c.get("bo") and (c.get("vi") or c.get("speak_start") is not None):
                 a = c["speak_start"] if c.get("speak_start") is not None else c["start"]
                 b = c["speak_end"] if c.get("speak_end") is not None else c["end"]
                 cua_so.append((max(0.0, a - dem), b + dem))
@@ -206,17 +209,24 @@ class Luot2(Luot1):
     def phu_de(self) -> str:
         from ..script_io import Line
         from ..subs import build_ass, build_srt
+        from ..subs import sub_cfg
         info = self._info()
-        lines = []
+        lines, chi_che = [], set()
+        che_bo = bool(sub_cfg(self.cfg).get("che_cau_bo"))
         for c in self._cau():
-            if not c.get("vi"):
+            if not c.get("vi") and not (c.get("bo") and che_bo):
                 continue
             d = {k: c.get(k) for k in Line.__dataclass_fields__ if k in c}
             ln = Line(**{**d, "bbox": tuple(c["bbox"]) if c.get("bbox") else None})
+            if c.get("bo"):
+                chi_che.add(ln.id)                  # câu [BỎ] mà fen bật "che chữ Trung ở câu bỏ": chỉ vẽ hộp che
             lines.append(replace(ln, vi=c["vi"]))
-        ghi_nguyen_tu(self.thu_muc / "phu_de.ass", build_ass(lines, info["width"], info["height"], self.cfg))
+        ghi_nguyen_tu(self.thu_muc / "phu_de.ass", build_ass(lines, info["width"], info["height"], self.cfg,
+                                                             chi_che=chi_che))
         ghi_nguyen_tu(self.thu_muc / "phu_de.srt", build_srt(lines, self.cfg))
-        return f"{len(lines)} câu, che {sum(1 for l in lines if l.cover)} chỗ chữ Trung"
+        so_bo = sum(1 for c in self._cau() if c.get("bo"))
+        return (f"{len(lines) - len(chi_che)} câu, che {sum(1 for l in lines if l.cover)} chỗ chữ Trung"
+                + (f", bỏ {so_bo} câu ghi [BỎ]" if so_bo else ""))
 
     # ---------------- 5. ghép video ----------------
     def ghep(self) -> str:

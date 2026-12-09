@@ -29,7 +29,8 @@ QUY TẮC:
 6. Viết để máy đọc: số viết bằng chữ (5万 → năm vạn), không ngoặc, không chú thích, không viết tắt, không ghi tên người nói, không emoji.
 7. Từ lặp (好好好, 走走走) dịch một lần, trừ khi lặp có nghĩa.
 8. Lời Trung do máy nhận dạng nên CÓ THỂ SAI chữ: suy theo ngữ cảnh mà dịch đúng ý (vd 既往不各 thực ra là 既往不咎).
-9. Không gộp, không tách, không bỏ câu nào. Giữ nguyên ID.
+9. Không gộp, không tách câu. Giữ nguyên ID.
+10. Câu KHÔNG phải lời thoại (chữ watermark / logo kênh như 黑熊影视, quảng cáo chèn giữa phim, chữ máy đọc nhầm): ghi đúng [BỎ] thay cho bản dịch — máy sẽ không lồng tiếng câu đó. Câu lẫn chữ watermark thì bỏ phần watermark, chỉ dịch lời thoại. KHÔNG để trống câu nào: câu để trống bị coi là chưa dịch, phim sẽ chưa được lồng tiếng.
 
 CÁCH TRẢ LỜI:
 - Nếu bạn tạo được file Excel: trả lại đúng file đó, điền cột TIENG_VIET, giữ nguyên các cột khác.

@@ -16,7 +16,16 @@ from pathlib import Path
 
 from .bang_cau import chuan_hoa_loi_doc, dem_so_tieng
 
-MA_RE = re.compile(r"\[?\b(VD\d{4})\b\]?", re.IGNORECASE)
+# mã phim: [VD0001], VD0001 ..., VD0001_ten_file (09/12: '_' dính liền mã trước đây không nhận ra)
+MA_RE = re.compile(r"(?<![A-Za-z0-9])(VD\d{4})(?!\d)", re.IGNORECASE)
+# câu fen / AI cố ý bỏ (watermark, quảng cáo, không phải lời thoại): không lồng tiếng, không phụ đề, giữ tiếng gốc
+CAU_BO = "[BỎ]"
+_BO_RE = re.compile(r"^\s*[\[(<]\s*(bỏ|bo|bỏ qua|bo qua|skip)\s*[\])>]\s*$", re.IGNORECASE)
+
+
+def la_cau_bo(vi) -> bool:
+    import unicodedata
+    return bool(_BO_RE.match(unicodedata.normalize("NFC", str(vi or ""))))
 _HAN = re.compile(r"[㐀-鿿]")
 DUOI_NHAN = {".xlsx", ".xlsm", ".txt", ".md", ".csv"}
 TEN_COT_VI = {"TIENG_VIET", "TIENGVIET", "BAN_DICH", "BANDICH", "VI", "VIET", "VIETNAMESE", "DICH",
@@ -228,14 +237,15 @@ def nhan_ra(doc: DocKetQua, ung_vien: list[UngVien], ma_da_biet: set[str] | None
 # ======================= kiểm tra bản dịch của một video =======================
 def kiem_tra(cau: list[dict], nhan: dict[int, dict], so_tieng_toi_da: dict[int, int]) -> dict:
     """cau: các câu của video (id, zh...). nhan: ID -> {"vi", "file"} đã ghép (file mới nhất thắng).
-    Trả {"thieu": [ID...], "canh_bao": [(ID, lời nhắn)], "du": bool}."""
+    Trả {"thieu": [ID...], "bo": [ID câu ghi [BỎ]...], "canh_bao": [(ID, lời nhắn)], "du": bool}."""
     ids = [int(c["id"]) for c in cau]
     thieu = [i for i in ids if not (nhan.get(i) or {}).get("vi", "").strip()]
+    bo = [i for i in ids if la_cau_bo((nhan.get(i) or {}).get("vi", ""))]
     canh_bao = []
     zh = {int(c["id"]): c.get("zh", "") for c in cau}
     for i in ids:
         vi = (nhan.get(i) or {}).get("vi", "").strip()
-        if not vi:
+        if not vi or la_cau_bo(vi):
             continue
         doc, doi = chuan_hoa_loi_doc(vi, zh.get(i, ""))
         n, toi_da = dem_so_tieng(doc), so_tieng_toi_da.get(i)
@@ -245,7 +255,7 @@ def kiem_tra(cau: list[dict], nhan: dict[int, dict], so_tieng_toi_da: dict[int, 
             canh_bao.append((i, "còn chữ Hán"))
         if doi:
             canh_bao.append((i, "VietDub tự sửa để đọc: " + ", ".join(doi)))
-    return {"thieu": thieu, "canh_bao": canh_bao, "du": not thieu}
+    return {"thieu": thieu, "bo": bo, "canh_bao": canh_bao, "du": not thieu}
 
 
 def rut_gon_ds(ids: list[int], toi_da: int = 12) -> str:

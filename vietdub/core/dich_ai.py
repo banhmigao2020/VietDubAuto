@@ -109,6 +109,8 @@ QUY TẮC:
    không ghi tên người nói.
 8. Lời Trung do máy nhận dạng nên CÓ THỂ SAI chữ: suy theo ngữ cảnh mà dịch đúng ý.
 9. Không sót chữ Hán. Đủ mọi id, không gộp hay tách câu.
+10. Câu KHÔNG phải lời thoại (chữ watermark / logo kênh, quảng cáo chèn giữa phim, chữ máy đọc nhầm): vi ghi đúng
+    "[BỎ]" — máy sẽ không lồng tiếng câu đó. Câu lẫn chữ watermark thì bỏ phần watermark, chỉ dịch lời thoại.
 Chỉ trả về JSON: {{"lines":[{{"id":0,"nguoi_noi":"","nguoi_nghe":"","vi":""}}]}}"""
 
 PROMPT_SUA = """Bạn là biên tập viên lồng tiếng phim Trung Quốc sang tiếng Việt.
@@ -550,8 +552,11 @@ class DichAI:
                 self.ghi(f"Lô câu {lo[0]['id']}–{lo[-1]['id']}: thiếu {len(con)} câu — gửi lại riêng các câu thiếu")
 
     def _loi_cau(self, i: int, vi: str, zh: str, toi_da: int) -> str:
+        from .ban_dich import la_cau_bo
         if not vi:
             return "chưa có bản dịch"
+        if la_cau_bo(vi):
+            return ""
         if _HAN.search(vi):
             return "còn chữ Hán"
         doc, _ = chuan_hoa_loi_doc(vi, zh)
