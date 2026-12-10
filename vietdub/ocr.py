@@ -12,6 +12,7 @@ from typing import Callable
 
 import numpy as np
 
+from .logo import cat_logo
 from .util import make_progress_logger
 
 log = logging.getLogger("vietdub.ocr")
@@ -173,6 +174,15 @@ def _frame_text(engine: OcrEngine, frame: np.ndarray, off: tuple[int, int], W: i
             continue                       # logo/watermark nằm lệch, không phải phụ đề
         if not _CJK.search(text) and len(_norm(text)) < 2:
             continue
+        if oc.get("_logo"):                # cắt chữ logo / watermark dính trong mảnh chữ (xem logo.py)
+            con, n = cat_logo(text, oc["_logo"])
+            if n:
+                if not _CJK.search(con):
+                    continue
+                i = text.find(con)
+                if i >= 0:
+                    x0, x1 = x0 + (x1 - x0) * i / len(text), x0 + (x1 - x0) * (i + len(con)) / len(text)
+                text = con
         o = (int(min(p[0] for p in box)), int(min(p[1] for p in box)),
              int(max(p[0] for p in box)) + 1, int(max(p[1] for p in box)) + 1)
         keep.append((y0, x0, x1, y1, text, o))
@@ -286,8 +296,20 @@ def _chia_cau(khung_kq: list[tuple[float, list | None]], fps: float, oc: dict, g
     # 3) làn phụ đề + gộp / giữ / bỏ các dòng ở làn khác
     # Làn phụ đề = làn ĐỔI CÂU nhiều nhất (phụ đề đổi liên tục; tiêu đề / chữ trên hình nằm lâu, ít đổi).
     # Chọn theo số khung có chữ thì một dòng tiêu đề nằm suốt sẽ bị chọn nhầm.
-    so_cau = {i: sum(1 for c in cau_lan if c["lan"] == i) for i in range(len(lan))}
-    chinh = max(range(len(lan)), key=lambda i: (so_cau[i], lan[i]["n"])) if lan else 0
+    # 10/12: đếm số câu KHÁC NHAU, không đếm số lần đổi — logo trôi / nhấp nháy (黑熊影视, 熊影视, 黑熊...) đổi liên tục
+    # nhưng chỉ có vài chữ; phim 1.mp4 có 5 phút bị chọn nhầm làn logo, mất trắng phụ đề thật.
+    # Có gợi ý vị trí phụ đề (từ các phút đã quét trước) thì ưu tiên làn ở đúng chỗ đó.
+    so_khac = {i: len({_norm(c["text"]) for c in cau_lan if c["lan"] == i}) for i in range(len(lan))}
+    diem = lambda i: (so_khac[i], lan[i]["n"])            # noqa: E731
+    chinh = max(range(len(lan)), key=diem) if lan else 0
+    goi_y = oc.get("_goi_y")
+    if lan and goi_y:
+        gy, gh = goi_y
+        gan = [i for i in range(len(lan)) if abs(lan[i]["y"] - gy) < 0.6 * max(gh, lan[i]["h"])]
+        if gan:
+            tot = max(gan, key=diem)
+            if so_khac[tot] >= 0.5 * so_khac[chinh]:
+                chinh = tot
     cau_chinh = [c for c in cau_lan if c["lan"] == chinh]
     co_chinh = float(np.median([c["co"] for c in cau_chinh])) if cau_chinh else 0.0
     sai = max(0.5, 2.0 / fps)
@@ -370,6 +392,8 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
                 # lại từ đầu (rất tốn thời gian), đọc lại đúng các ô chữ cũ: vẫn ra đúng câu cũ thì dùng lại.
                 if doc_lai and prev_res:
                     t2 = _doc_lai(engine, khung, prev_res[2], oc)
+                    if t2 is not None and oc.get("_logo"):
+                        t2 = cat_logo(t2, oc["_logo"])[0]
                     if t2 is not None and _norm(t2) == _norm(prev_res[0]):
                         res = prev_res
                         reuse = True

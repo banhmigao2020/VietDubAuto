@@ -240,7 +240,7 @@ def test_R02_lam_lai_tu_dau_tu_tra_ban_dich(tao_mt):
 
 def test_R03_da_don_tam_thi_chi_con_lam_lai_tu_dau(tao_mt):
     mt, ten, v = _xong(tao_mt)
-    assert {n["ma"] for n in mt.v(ten)["nut"]} == {"don_dep", "lam_lai", "long_tieng_lai"}
+    assert {n["ma"] for n in mt.v(ten)["nut"]} == {"don_dep", "lam_lai", "long_tieng_lai", "sua_quet_chu"}
     assert mt.bam(ten, "don_dep", "xong")[0] == 200
     assert {n["ma"] for n in mt.v(ten)["nut"]} == {"lam_lai"}
     ma, kq = mt.bam(ten, "long_tieng_lai", "xong")

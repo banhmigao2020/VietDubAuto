@@ -34,6 +34,7 @@ NHAN_NUT = {
     "dua_lai": "↩ Đưa lại hàng chờ", "thu_ngay": "↻ Thử ngay", "lam_lai": "↻ Làm lại từ đầu",
     "don_dep": "🗑 Dọn dữ liệu tạm", "long_tieng_lai": "🎙 Lồng tiếng lại",
     "chay_tiep": "▶ Chạy tiếp", "dich_ai": "🤖 Dịch bằng AI", "dung_ai": "✋ Dừng AI, tui tự dịch",
+    "sua_quet_chu": "🔧 Sửa chỗ quét sai",
 }
 
 

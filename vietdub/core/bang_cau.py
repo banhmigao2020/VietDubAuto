@@ -41,27 +41,55 @@ def _chong(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
+def ds_logo(ocr: list, cfg: dict, tk: dict | None = None) -> list[str]:
+    """Chữ logo cần bỏ của phim này: fen khai (ocr.chu_can_bo) + tự tìm (ocr.tu_tim_logo, mặc định bật)."""
+    from ..logo import tim_logo_tu_dong
+    oc = cfg.get("ocr") or {}
+    ds = [str(x).strip() for x in (oc.get("chu_can_bo") or []) if str(x).strip()]
+    if oc.get("tu_tim_logo", True):
+        for w in tim_logo_tu_dong(ocr):
+            if w not in ds:
+                ds.append(w)
+                if tk is not None:
+                    tk.setdefault("logo_tu_tim", []).append(w)
+    return ds
+
+
+def loc_logo(ocr: list, cfg: dict, tk: dict) -> list:
+    from ..logo import cat_logo, dai_phu_de, la_rac_ngoai_dai
+    ds = ds_logo(ocr, cfg, tk)
+    if not ds:
+        return ocr
+    dai = dai_phu_de(ocr)
+    con = []
+    for s in ocr:
+        x, y, w, h = s.bbox
+        if dai and abs(y + h / 2 - dai[0]) > dai[1] and h <= 1.5 * dai[1] and la_rac_ngoai_dai(s.text, ds):
+            tk["bo_chu_can_bo"] = tk.get("bo_chu_can_bo", 0) + 1
+            continue
+        t, n = cat_logo(s.text, ds)
+        if n:
+            t = t.strip(" \t，。、,.!?！？:：;；·-—|｜")
+            if not _HAN.search(t):
+                tk["bo_chu_can_bo"] = tk.get("bo_chu_can_bo", 0) + 1
+                continue
+            tk["cat_chu_can_bo"] = tk.get("cat_chu_can_bo", 0) + 1
+            bbox = s.bbox
+            if dai and h > 1.5 * dai[1]:                   # logo nằm hàng trên, phụ đề hàng dưới
+                bbox = (x, y + h - dai[1], w, dai[1])
+            s = OcrSeg(s.start, s.end, t, bbox)
+        con.append(s)
+    return con
+
+
 def gop_cau(ocr: list[OcrSeg], asr: list[AsrSeg], cfg: dict, thong_ke: dict | None = None) -> list[Line]:
     tk = thong_ke if thong_ke is not None else {}
     ocr = sorted(ocr, key=lambda s: (s.start, s.end))
 
-    # 0) chữ cần bỏ (watermark / logo kênh fen khai trong Cài đặt): cắt khỏi câu; câu không còn lời thoại thì bỏ hẳn
-    can_bo = [str(x).strip() for x in ((cfg.get("ocr") or {}).get("chu_can_bo") or []) if str(x).strip()]
-    if can_bo:
-        con = []
-        for s in ocr:
-            t = s.text
-            for x in can_bo:
-                t = t.replace(x, "")
-            if t != s.text:
-                t = t.strip(" \t，。、,.!?！？:：;；·-—|｜")
-                if not _HAN.search(t):
-                    tk["bo_chu_can_bo"] = tk.get("bo_chu_can_bo", 0) + 1
-                    continue
-                tk["cat_chu_can_bo"] = tk.get("cat_chu_can_bo", 0) + 1
-                s = OcrSeg(s.start, s.end, t, s.bbox)
-            con.append(s)
-        ocr = con
+    # 0) chữ logo / watermark: chữ fen khai trong Cài đặt + chữ tự tìm thấy (lặp lại ngoài dòng phụ đề qua nhiều
+    #    phút phim). Cắt khỏi câu (đọc sai vài chữ vẫn nhận ra); câu không còn lời thoại thì bỏ hẳn. Dòng nằm ngoài
+    #    dòng phụ đề mà chỉ là mảnh vụn logo cũng bỏ. Dòng bị gộp 2 hàng (logo + phụ đề) thì hộp che chỉ lấy hàng dưới.
+    ocr = loc_logo(ocr, cfg, tk)
 
     # 1) gộp chữ nhấp nháy: hai câu chữ giống nhau, cách nhau < 0,5 giây
     chu: list[OcrSeg] = []

@@ -198,8 +198,8 @@ class Luot1:
                 self._tien_do("quet_chu", min(99, int((bd + p / 100 * (kt - bd)) / dai * 100)))
 
             try:
-                segs = m_ocr.scan_hardsubs(self.video, info, self.cfg, _pct, bat_dau=bd, do_dai=dd, engine=engine,
-                                           giu_cuoi=True, thong_ke=tk)
+                segs = m_ocr.scan_hardsubs(self.video, info, self._cfg_quet(cac_doan), _pct, bat_dau=bd, do_dai=dd,
+                                           engine=engine, giu_cuoi=True, thong_ke=tk)
             except MemoryError:
                 raise tam_thoi("quet_chu", "Máy hết bộ nhớ (RAM) khi quét chữ.",
                                "Đóng bớt chương trình đang mở; VietDub sẽ tự thử lại và làm tiếp từ đoạn đang dở.")
@@ -220,7 +220,18 @@ class Luot1:
                 f"đọc lại tại chỗ {tk.get('so_lan_doc_lai', 0)} lần ({so_doan} đoạn, giới hạn tìm chữ {engine_gh})"
                 + bo)
 
-    # ---------------- 3. nghe tiếng ----------------
+    def _cfg_quet(self, cac_doan: list) -> dict:
+        """Cấu hình quét một đoạn, thêm điều học được từ các đoạn đã quét của chính phim này:
+        - _goi_y: vị trí dòng phụ đề (để không chọn nhầm làn logo);
+        - _logo: chữ logo cần cắt (fen khai + tự tìm, xem logo.py)."""
+        from ..logo import dai_phu_de
+        from .bang_cau import ds_logo
+        da = [s for d in cac_doan for s in d]
+        oc = dict(self.cfg["ocr"])
+        oc["_goi_y"] = dai_phu_de(da) if len(da) >= 50 else None
+        oc["_logo"] = ds_logo(da, self.cfg)
+        return {**self.cfg, "ocr": oc}
+
     # ---------------- 3. nghe tiếng ----------------
     def _do_am(self, luong: int, so_kenh: int, giay: float = 600.0) -> dict:
         """Đo độ to (dB) của từng kênh và của bản gộp các kênh, trên tối đa `giay` giây đầu của một luồng âm thanh."""
@@ -475,9 +486,18 @@ class Luot1:
             raise can_xem("gop_cau", "Không lấy được câu thoại nào (không thấy chữ trên hình, không nghe ra tiếng).",
                           "Kiểm tra vùng quét chữ (ocr.region_y trong config.yaml) có đúng chỗ phụ đề không, "
                           "rồi bấm 'Làm lại từ đầu'.")
+        sua = ""
+        from .sua_quet import dang_sua, giu_id_cu
+        if dang_sua(self.thu_muc):                       # 'Sửa chỗ quét sai': câu cũ giữ ID cũ (giữ bản dịch)
+            from .bang_cau import ds_logo
+            kq_id = giu_id_cu(lines, self.thu_muc, ds_logo(ocr, self.cfg))
+            self._ghi("sua_quet_id.json", kq_id)
+            sua = (f"; sửa chỗ quét sai: giữ {kq_id['giu']} câu cũ (giữ bản dịch), {kq_id['moi']} câu mới"
+                   + (f" (ID từ {kq_id['id_moi_tu']})" if kq_id["moi"] else "") + f", bỏ {kq_id['bo']} câu cũ")
         self._ghi("cau.json", [asdict(l) for l in lines])
         co_moc_noi = sum(1 for l in lines if l.speak_start is not None)
-        sua = [f"{v} {k}" for k, v in (("câu chỉ có chữ cần bỏ (watermark)", tk.get("bo_chu_can_bo")),
+        logo = f"; chữ logo tự tìm thấy: {', '.join(tk['logo_tu_tim'])}" if tk.get("logo_tu_tim") else ""
+        bo_sua = [f"{v} {k}" for k, v in (("câu chỉ có chữ cần bỏ (watermark)", tk.get("bo_chu_can_bo")),
                                        ("câu đã cắt chữ cần bỏ", tk.get("cat_chu_can_bo")),
                                        ("câu nghe được trùng chữ trên hình (không thêm)", tk.get("bo_nghe_trung")),
                                        ("lần gộp chữ nhấp nháy", tk.get("gop_chu_nhap_nhay")),
@@ -485,12 +505,19 @@ class Luot1:
                                         + (tk.get("cat_moc_noi") or 0))) if v]
         return (f"{len(lines)} câu ({sum(1 for l in lines if l.src == 'ocr')} từ chữ trên hình, "
                 f"{sum(1 for l in lines if l.src == 'asr')} chỉ nghe được); {co_moc_noi} câu có mốc nói"
-                + (f"; bỏ/sửa: {', '.join(sua)}" if sua else ""))
+                + (f"; bỏ/sửa: {', '.join(bo_sua)}" if bo_sua else "") + logo + sua)
 
     # ---------------- 5. xuất file cần dịch ----------------
     def xuat_can_dich(self) -> str:
         from .xuat_can_dich import xuat
         cau = self._doc(self.thu_muc / "cau.json", [])
+        from .sua_quet import dang_sua
+        if dang_sua(self.thu_muc):                       # sửa chỗ quét sai: file cần dịch chỉ có câu chưa có bản dịch
+            da = (self._doc(self.thu_muc / "ban_dich_nhan.json", {}) or {}).get("cau") or {}
+            cau = [c for c in cau if not str((da.get(str(c["id"])) or {}).get("vi", "")).strip()]
+            if not cau:
+                self._ghi("xuat_can_dich.json", {"so_cau": 0, "xlsx": ""})
+                return "không có câu mới cần dịch — dùng lại bản dịch cũ"
         try:
             kq = xuat(cau, self.video.name, self.ma, self.thu_muc_xuat, self.cfg, float(self._info()["duration"]))
         except OSError as e:

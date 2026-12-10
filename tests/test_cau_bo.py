@@ -15,9 +15,10 @@ import pytest
 
 def test_K01_ky_hieu_bo(tmp_path):
     from vietdub.core.ban_dich import kiem_tra, la_cau_bo
-    for x in ("[BỎ]", "[bỏ]", " (BỎ) ", "<bo>", "[BO QUA]", "[bỏ qua]", "[skip]", unicodedata.normalize("NFD", "[BỎ]")):
+    for x in ("[BỎ]", "[bỏ]", " (BỎ) ", "<bo>", "[BO QUA]", "[bỏ qua]", "[skip]", unicodedata.normalize("NFD", "[BỎ]"),
+              "Bỏ", "bỏ", " BỎ ", "Bỏ qua"):              # 10/12: AI khác ghi trơn "Bỏ" cho dòng watermark
         assert la_cau_bo(x), x
-    for x in ("Bỏ", "Bỏ đi!", "Bỏ xuống", "", None, "[BỎ] Ngươi lui ra", "Ngươi [bỏ] đi"):
+    for x in ("Bỏ.", "Bỏ đi!", "Bỏ xuống", "", None, "[BỎ] Ngươi lui ra", "Ngươi [bỏ] đi"):
         assert not la_cau_bo(x), x
     cau = [{"id": 1, "zh": "陛下"}, {"id": 2, "zh": "黑熊影视"}, {"id": 3, "zh": "退下"}]
     kt = kiem_tra(cau, {1: {"vi": "Bệ hạ"}, 2: {"vi": "[BỎ]"}}, {1: 5, 2: 1, 3: 5})

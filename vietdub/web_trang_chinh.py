@@ -36,9 +36,11 @@ CAI_DAT = [
      "Câu dài hơn chỗ trống được đọc nhanh tới mức này; vẫn tràn thì cắt đuôi + ghi CẦN SỬA. Đã chốt: 1,35"),
     ("xep_giong.khoang_cach", "Khoảng nghỉ tối thiểu giữa 2 câu (giây)", "so", 0.05, 0.5, 0.05, ""),
     ("dub.duck_db", "Hạ tiếng gốc khi có thoại (dB)", "so", -40, 0, 1, "Số càng âm, tiếng Trung gốc càng nhỏ"),
-    ("subtitle.font_size_ratio", "Cỡ chữ phụ đề (tỉ lệ chiều cao video)", "so", 0.02, 0.08, 0.002, ""),
-    ("subtitle.pad_x", "Đệm ngang hộp che (× cỡ chữ)", "so", 0.0, 1.0, 0.05, "Nhỏ = hộp đen gọn hơn"),
-    ("subtitle.pad_y", "Đệm dọc hộp che (× cỡ chữ)", "so", 0.0, 1.0, 0.05, ""),
+    ("subtitle.hop_cao_them", "Hộp đen cao hơn chữ Trung (tỉ lệ)", "so", 0.0, 0.6, 0.02,
+     "0,10 = cao hơn chữ Trung 10%. Chữ Việt tự co theo hộp"),
+    ("subtitle.co_chu_toi_da", "Cỡ chữ Việt lớn nhất (tỉ lệ chiều cao video)", "so", 0.02, 0.08, 0.002, ""),
+    ("subtitle.bo_goc", "Bo góc hộp đen (× chiều cao hộp)", "so", 0.0, 0.5, 0.05, "0 = góc vuông"),
+    ("subtitle.dem_ngang", "Đệm 2 bên chữ (× chiều cao hộp)", "so", 0.0, 1.0, 0.05, "Nhỏ = hộp đen gọn hơn"),
     ("ocr.region_y.0", "Vùng quét chữ bắt đầu từ (tỉ lệ chiều cao, tính từ trên)", "so", 0.3, 0.95, 0.01,
      "0,70 = quét 30% dưới cùng khung hình. Phụ đề nằm cao hơn thì giảm số này"),
     ("ocr.gioi_han_tim_chu", "Giới hạn ảnh khi tìm chữ (điểm ảnh)", "so", 0, 2000, 10,
@@ -46,6 +48,8 @@ CAI_DAT = [
     ("ocr.doc_lai_tai_cho", "Đọc lại chữ tại chỗ cũ khi chữ chưa đổi (nhanh hơn)", "bat_tat", None, None, None, ""),
     ("ocr.chu_can_bo", "Chữ cần bỏ (watermark, logo kênh)", "ds_chu", None, None, None,
      "Cách nhau bởi dấu phẩy, vd: 黑熊影视. Cắt khỏi câu; câu chỉ còn chữ đó thì bỏ hẳn. Áp dụng cho video quét chữ sau này"),
+    ("ocr.tu_tim_logo", "Tự tìm và bỏ chữ logo kênh", "bat_tat", None, None, None,
+     "Chữ lặp lại ngoài dòng phụ đề qua nhiều phút phim (vd 黑熊影视) được cắt khỏi câu, kể cả khi đọc sai vài chữ"),
     ("subtitle.che_cau_bo", "Che chữ Trung ở câu ghi [BỎ]", "bat_tat", None, None, None,
      "Tắt = để nguyên hình gốc ở câu bỏ (watermark, quảng cáo)"),
     ("ocr.bo_chu_ngoai_phu_de", "Bỏ dòng chữ ngoài phụ đề (tiêu đề...)", "bat_tat", None, None, None,
@@ -343,7 +347,8 @@ don_dep:'Xóa dữ liệu tạm của video này? Không đụng video thành ph
 long_tieng_lai:'Lồng tiếng lại? Giữ quét chữ, đọc thêm bản dịch mới trong 2. Da dich, làm lại giọng và ghép video.',
 chay_tiep:'Chạy tiếp video này từ bước bị lỗi? Mọi bước đã xong được giữ nguyên.',
 dich_ai:'Gửi AI dịch video này? (AI chọn ở Cài đặt → Dịch bằng AI; tốn vài trăm tới vài nghìn đồng/tập.) Câu fen đã dịch được giữ nguyên. Dịch xong tự lồng tiếng.',
-dung_ai:'Dừng AI? Video về "Chờ bản dịch", fen dịch tay như thường. Phần AI đã dịch được giữ, bấm lại "Dịch bằng AI" thì dịch tiếp, không tốn tiền phần cũ.'};
+dung_ai:'Dừng AI? Video về "Chờ bản dịch", fen dịch tay như thường. Phần AI đã dịch được giữ, bấm lại "Dịch bằng AI" thì dịch tiếp, không tốn tiền phần cũ.',
+sua_quet_chu:'Sửa chỗ quét sai? VietDub quét lại các phút bị sót phụ đề, bỏ chữ logo, giữ bản dịch + giọng cũ. Câu mới (nếu có) cần dịch thêm, rồi ghép lại video. Không xóa gì.'};
 const pt=g=>g==null?'':(g<60?'< 1 phút':`~${Math.round(g/60)} phút`);
 async function tai(){try{
  const r=await (await fetch('/api/video')).json(),cl=await (await fetch('/api/con_lai')).json();
