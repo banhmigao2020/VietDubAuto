@@ -147,7 +147,7 @@ class Luot1:
         if not self._tim(self.ffmpeg) or not self._tim(self.ffprobe):
             raise can_xem("kiem_tra", f"Không tìm thấy ffmpeg / ffprobe ('{self.ffmpeg}', '{self.ffprobe}').",
                           "Cài FFmpeg (chạy CAI_DAT.bat) hoặc sửa đường dẫn mục ffmpeg trong config.yaml, rồi bấm "
-                          "'Làm lại từ đầu'.")
+                          "'▶ Chạy tiếp'.")
         if not self.video.exists():
             raise can_xem("kiem_tra", "Không còn thấy file video.", "Thả lại video vào Video gốc.")
         from ..ffmpeg_tools import probe
@@ -178,7 +178,7 @@ class Luot1:
         try:
             engine = m_ocr.OcrEngine(int(self.cfg["ocr"].get("gioi_han_tim_chu", 0)))
         except ImportError:
-            raise can_xem("quet_chu", "Chưa cài bộ đọc chữ RapidOCR.", "Chạy CAI_DAT.bat rồi bấm 'Làm lại từ đầu'.")
+            raise can_xem("quet_chu", "Chưa cài bộ đọc chữ RapidOCR.", "Chạy CAI_DAT.bat rồi bấm '▶ Chạy tiếp'.")
         thu_muc_doan = self.thu_muc / "quet_chu"
         thu_muc_doan.mkdir(exist_ok=True)
         dai = float(info["duration"])
@@ -380,10 +380,10 @@ class Luot1:
             return (f"0 câu nói — CẢNH BÁO: không cách nào nghe ra tiếng Trung ({', '.join(rong + [x + ' ra chữ rác' for x in rac])})")
         if thieu and not loi:
             raise can_xem("nghe_tieng", "Chưa cài bộ nhận dạng giọng nói (FunASR / faster-whisper).",
-                          "Chạy CAI_DAT.bat rồi bấm 'Làm lại từ đầu'. Chi tiết: " + " | ".join(thieu))
+                          "Chạy CAI_DAT.bat rồi bấm '▶ Chạy tiếp'. Chi tiết: " + " | ".join(thieu))
         raise tam_thoi("nghe_tieng", "Nhận dạng giọng nói bị lỗi: " + " | ".join(loi + thieu),
                        "VietDub sẽ tự thử lại. Nếu vẫn lỗi: kiểm tra mạng (lần đầu phải tải mô hình) rồi bấm "
-                       "'Làm lại từ đầu'.")
+                       "'▶ Chạy tiếp'.")
 
     # --- nghe theo đoạn: phim dài có tiến độ thật, tắt ngang thì nghe tiếp, chữ rác thì đổi cách sớm ---
     def _cac_doan_nghe(self, wav: Path) -> list[tuple[float, float]]:
