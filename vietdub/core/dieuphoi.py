@@ -41,6 +41,7 @@ DUOC_PHEP = {
                 "dang_dich_ai"},
     "dua_lai": {"da_loai_bo"},
     "thu_ngay": {"loi_thu_lai"},
+    "chay_tiep": {"loi_can_xem"},                   # 10/12: chạy lại đúng bước lỗi, GIỮ mọi bước đã xong
     "lam_lai": {"loi_can_xem", "xong"},
     "long_tieng_lai": {"xong"},
     "sua_ban_dich": {"xong", "cho_ban_dich", "dang_dich_ai"},  # màn hình sửa bản dịch (GĐ3a) — không phải nút trên bảng
@@ -268,7 +269,8 @@ class BoDieuPhoi(threading.Thread):
                         thong_bao)
         else:
             self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", pid=None, vi_tri=None,
-                              loi=f"Đã tự thử lại {len(cho)} lần vẫn lỗi. Lỗi gần nhất: {thong_bao}")
+                              loi=f"Đã tự thử lại {len(cho)} lần vẫn lỗi. Lỗi gần nhất: {thong_bao}. Sửa xong nguyên "
+                                  "nhân thì bấm '▶ Chạy tiếp' (giữ các bước đã xong).")
             log.error("'%s' lỗi, đã hết %d lần thử lại: %s", v["ten_file"], len(cho), thong_bao)
 
     # ================= chạy tiến trình xử lý =================
@@ -670,6 +672,12 @@ class BoDieuPhoi(threading.Thread):
                             log.warning("Không đưa lại được %s: %s", f.name, e)
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
                           ghi_chu="", ten_trong_loai_bo="", da_don=0)
+
+    def _lenh_chay_tiep(self, v: dict):
+        if not self._thu_muc_cua(v).exists():
+            raise LoiThaoTac("Dữ liệu tạm của video này không còn — chỉ còn 'Làm lại từ đầu'.", 409)
+        self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, so_lan_thu=0, loi="",
+                          thu_lai_luc=None, ghi_chu="Chạy tiếp từ bước bị lỗi (giữ các bước đã xong)")
 
     def _lenh_thu_ngay(self, v: dict):
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, thu_lai_luc=None)

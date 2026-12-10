@@ -149,48 +149,96 @@ def doan_co_tieng(x: np.ndarray, cfg: dict) -> tuple[float, float]:
     return max(0.0, co[0] * 0.01 - chua), min(x.size / SR, (co[-1] + 1) * 0.01 + chua)
 
 
+class _GhiAm:
+    """Ghi âm thanh 16-bit 48 kHz ra file TỪNG KHỐI (không giữ cả phim trong RAM).
+    '.wav': có đầu WAV (tối đa ~4 GB — phim mono dài hơn ~12 tiếng không vừa). Đuôi khác: PCM thô s16le, không giới hạn
+    (FFmpeg đọc bằng -f s16le -ar 48000 -ac <số kênh>)."""
+
+    def __init__(self, p: Path, kenh: int, so_mau: int, wav: bool):
+        self.wav = wav
+        if wav:
+            if so_mau * kenh * 2 >= 0xFFFFFFFF - 64:
+                raise ValueError(f"Âm thanh quá dài cho định dạng WAV ({so_mau / SR / 3600:.1f} giờ) — dùng file .pcm")
+            self.f = wave.open(str(p), "wb")
+            self.f.setnchannels(kenh)
+            self.f.setsampwidth(2)
+            self.f.setframerate(SR)
+        else:
+            self.f = open(p, "wb")
+        self.kenh = kenh
+        self.da_ghi = 0                                       # số mẫu (mỗi kênh) đã ghi
+        self._lang = np.zeros(SR * 10 * kenh, dtype="<i2")
+
+    def ghi(self, x: np.ndarray) -> None:
+        """x: float32 trong [-1, 1], dạng (n,) nếu 1 kênh hoặc (n, kenh)."""
+        b = (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
+        (self.f.writeframes if self.wav else self.f.write)(b)
+        self.da_ghi += x.shape[0]
+
+    def lang_den(self, i: int) -> None:
+        """Ghi im lặng tới mẫu thứ i."""
+        while self.da_ghi < i:
+            m = min(i - self.da_ghi, self._lang.size // self.kenh)
+            b = self._lang[:m * self.kenh].tobytes()
+            (self.f.writeframes if self.wav else self.f.write)(b)
+            self.da_ghi += m
+
+    def dong(self) -> None:
+        self.f.close()
+
+
 def dung_ranh(vi_tri: list[ViTri], clip: dict[str, tuple[Path, float, float]], tong: float, ffmpeg: str,
               ra_wav: Path, cfg: dict, tien_do=None) -> dict:
-    """Ghi rãnh giọng ra wav 48 kHz mono 16-bit. clip: id -> (file wav, giây bắt đầu tiếng, giây hết tiếng).
-    Mỗi mẫu âm thanh chỉ được ghi bởi MỘT câu (kiểm tra thật trên rãnh, không chỉ trên lịch)."""
+    """Ghi rãnh giọng 48 kHz mono 16-bit (đuôi .wav = có đầu WAV, đuôi khác = PCM thô). clip: id -> (file wav, giây bắt
+    đầu tiếng, giây hết tiếng). Mỗi mẫu âm thanh chỉ được ghi bởi MỘT câu (kiểm tra thật trên rãnh, không chỉ trên lịch).
+    10/12: ghi lần lượt từng câu ra file — phim 711 phút trước đây cần ~15 GB RAM (MemoryError trên máy 16 GB)."""
     k = cau_hinh(cfg)
     n = int(math.ceil((tong + 1.0) * SR))
-    ranh = np.zeros(n, dtype=np.float32)
-    chu = np.full(n, -1, dtype=np.int32)                 # mẫu này thuộc câu nào (-1 = trống)
     giam = int(float(k["giam_dan"]) * SR)
+    nho = int(0.005 * SR)                                    # 5 ms đầu/cuối: tránh tiếng "bụp"
     chong = []
-    for j, v in enumerate(sorted(vi_tri, key=lambda v: v.bat_dau)):
-        if v.dai <= 0:
-            continue
-        f, tu, den = clip[v.id]
-        x = doc_am(ffmpeg, f, v.toc_do, tu, den)
-        m = int(round(v.dai * SR))
-        if x.size > m:                                   # phần bị cắt đuôi (hoặc sai số làm tròn)
-            x = x[:m].copy()
-            if v.cat > 0 and m > giam:
-                x[-giam:] *= np.linspace(1.0, 0.0, giam, dtype=np.float32)
-        nho = int(0.005 * SR)                            # 5 ms đầu/cuối: tránh tiếng "bụp"
-        if x.size > 2 * nho:
-            x[:nho] *= np.linspace(0.0, 1.0, nho, dtype=np.float32)
-            x[-nho:] *= np.linspace(1.0, 0.0, nho, dtype=np.float32)
-        i0 = int(round(v.bat_dau * SR))
-        i1 = min(n, i0 + x.size)
-        da_co = chu[i0:i1] >= 0
-        if da_co.any():
-            chong.append(f"câu {v.id} đè lên câu đã đặt trước ở {i0 / SR:.2f}s")
-        ranh[i0:i1] = x[:i1 - i0]                        # GHI (không cộng đè) — nếu có chồng đã báo ở trên
-        chu[i0:i1] = j
-        if tien_do:
-            tien_do(int((j + 1) / max(1, len(vi_tri)) * 100))
+    ds = [v for v in sorted(vi_tri, key=lambda v: v.bat_dau) if v.dai > 0]
     ra_wav.parent.mkdir(parents=True, exist_ok=True)
     tam = ra_wav.with_name(ra_wav.name + ".dang_ghi")
-    with wave.open(str(tam), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(SR)
-        w.writeframes((np.clip(ranh, -1, 1) * 32767).astype("<i2").tobytes())
+    w = _GhiAm(tam, 1, n, ra_wav.suffix.lower() == ".wav")
+    cho: tuple[int, np.ndarray] | None = None               # câu vừa đặt, chưa ghi: câu sau chồng lên thì còn cắt được
+    try:
+        for j, v in enumerate(ds):
+            f, tu, den = clip[v.id]
+            x = doc_am(ffmpeg, f, v.toc_do, tu, den)
+            m = int(round(v.dai * SR))
+            if x.size > m:                                   # phần bị cắt đuôi (hoặc sai số làm tròn)
+                x = x[:m].copy()
+                if v.cat > 0 and m > giam:
+                    x[-giam:] *= np.linspace(1.0, 0.0, giam, dtype=np.float32)
+            if x.size > 2 * nho:
+                x[:nho] *= np.linspace(0.0, 1.0, nho, dtype=np.float32)
+                x[-nho:] *= np.linspace(1.0, 0.0, nho, dtype=np.float32)
+            i0 = int(round(v.bat_dau * SR))
+            x = x[:max(0, min(n, i0 + x.size) - i0)]
+            het_truoc = cho[0] + cho[1].size if cho else w.da_ghi
+            if x.size and i0 < het_truoc:
+                chong.append(f"câu {v.id} đè lên câu đã đặt trước ở {i0 / SR:.2f}s")
+            if cho:
+                c0, cx = cho
+                cx = cx[:max(0, i0 - c0)] if x.size else cx  # GHI ĐÈ (không cộng): câu sau thắng chỗ chồng
+                w.lang_den(c0)
+                if cx.size:
+                    w.ghi(cx)
+            if i0 < w.da_ghi:                                # (chỉ khi đã chồng — đã báo ở trên)
+                x, i0 = x[w.da_ghi - i0:], w.da_ghi
+            cho = (i0, x)
+            if tien_do:
+                tien_do(int((j + 1) / max(1, len(ds)) * 100))
+        if cho:
+            w.lang_den(cho[0])
+            if cho[1].size:
+                w.ghi(cho[1])
+        w.lang_den(n)
+    finally:
+        w.dong()
     tam.replace(ra_wav)
-    return {"chong": chong, "so_cau": sum(1 for v in vi_tri if v.dai > 0)}
+    return {"chong": chong, "so_cau": len(ds)}
 
 
 # ======================= báo cáo =======================

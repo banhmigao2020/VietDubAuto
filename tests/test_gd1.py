@@ -209,7 +209,7 @@ def test_S09_video_hong_thi_can_xem_ngay_khong_thu_lai(mt):
     assert mt.tt("Hỏng.mp4") == "loi_can_xem"
     assert _dem(mt.chay_log(mt.thu_muc_cua("Hỏng.mp4")), "KHOI_DONG") == 1, "video hỏng bị thử lại"
     nut = {n["ma"] for n in mt.v("Hỏng.mp4")["nut"]}
-    assert nut == {"lam_lai", "loai_bo"}, nut
+    assert nut == {"chay_tiep", "lam_lai", "loai_bo"}, nut
 
 
 # ============================== S10 ==============================

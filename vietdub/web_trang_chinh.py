@@ -341,6 +341,7 @@ tiep_tuc:'Đưa video về cuối hàng chờ, làm tiếp từ chỗ đã lưu?
 dua_lai:'Đưa video về hàng chờ, xử lý lại từ đầu?',thu_ngay:'Thử lại ngay?',lam_lai:'Làm lại từ đầu? Dữ liệu tạm bị xóa, chạy lại cả quét chữ (bản dịch đã dùng được trả về để tự nhận lại).',
 don_dep:'Xóa dữ liệu tạm của video này? Không đụng video thành phẩm; sau đó chỉ còn "Làm lại từ đầu".',
 long_tieng_lai:'Lồng tiếng lại? Giữ quét chữ, đọc thêm bản dịch mới trong 2. Da dich, làm lại giọng và ghép video.',
+chay_tiep:'Chạy tiếp video này từ bước bị lỗi? Mọi bước đã xong được giữ nguyên.',
 dich_ai:'Gửi AI dịch video này? (AI chọn ở Cài đặt → Dịch bằng AI; tốn vài trăm tới vài nghìn đồng/tập.) Câu fen đã dịch được giữ nguyên. Dịch xong tự lồng tiếng.',
 dung_ai:'Dừng AI? Video về "Chờ bản dịch", fen dịch tay như thường. Phần AI đã dịch được giữ, bấm lại "Dịch bằng AI" thì dịch tiếp, không tốn tiền phần cũ.'};
 const pt=g=>g==null?'':(g<60?'< 1 phút':`~${Math.round(g/60)} phút`);

@@ -6,6 +6,7 @@ Trộn âm, phụ đề, ghép video làm lại cả bước (nhanh, an toàn h�
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import math
@@ -69,7 +70,7 @@ class Luot2(Luot1):
         try:
             may = make_engine(self.cfg)
         except TtsUnavailable as e:
-            raise can_xem("tao_giong", str(e), "Đặt giọng mẫu / cài VieNeu (CAI_DAT.bat) rồi bấm 'Làm lại từ đầu'.")
+            raise can_xem("tao_giong", str(e), "Đặt giọng mẫu / cài VieNeu (CAI_DAT.bat) rồi bấm '▶ Chạy tiếp'.")
         except MemoryError:
             raise tam_thoi("tao_giong", "Máy hết bộ nhớ (RAM) khi mở bộ tạo giọng.")
         if may is None:
@@ -127,7 +128,7 @@ class Luot2(Luot1):
         if chong:                                          # không bao giờ được xảy ra — mục 10.2 bước 6
             raise can_xem("xep_giong", f"Lịch giọng có chỗ chồng tiếng: {chong[:3]}", "Gửi tui file nhat_ky.txt.")
         clip = {k: (self.thu_muc / "giong" / v["file"], v["tu"], v["den"]) for k, v in giong.items()}
-        kq = dung_ranh(lich, clip, tong, str(self.cfg["ffmpeg"]["ffmpeg"]), self.thu_muc / "ranh_giong.wav",
+        kq = dung_ranh(lich, clip, tong, str(self.cfg["ffmpeg"]["ffmpeg"]), self.thu_muc / "ranh_giong.pcm",
                        self.cfg, lambda p: self._tien_do("xep_giong", p))
         if kq["chong"]:
             raise can_xem("xep_giong", f"Rãnh giọng có chỗ chồng tiếng: {kq['chong'][:3]}", "Gửi tui file nhat_ky.txt.")
@@ -141,10 +142,13 @@ class Luot2(Luot1):
         """Tiếng gốc (giữ nguyên 2 kênh — kể cả phim đảo sóng âm một kênh) hạ nhỏ ở đoạn có thoại + rãnh giọng Việt."""
         info = self._info()
         tong = float(info["duration"])
-        ranh = self.thu_muc / "ranh_giong.wav"
-        ra = self.thu_muc / "am_thanh_tron.wav"
-        tam = self.thu_muc / "am_thanh_tron.dang_ghi.wav"
-        SR = 48000
+        from .xep_giong import SR, _GhiAm
+        # 10/12: PCM thô thay cho WAV — phim 711 phút ra ~8 GB âm thanh 2 kênh, WAV chỉ chứa tối đa 4 GB.
+        # Video đã xếp giọng bằng bản cũ (ranh_giong.wav) vẫn đọc được.
+        ranh = self.thu_muc / "ranh_giong.pcm"
+        ranh_cu = self.thu_muc / "ranh_giong.wav"
+        ra = self.thu_muc / "am_thanh_tron.pcm"
+        tam = self.thu_muc / "am_thanh_tron.pcm.dang_ghi"
         dc = self.cfg.get("dub") or {}
         ha = 10 ** (float(dc.get("duck_db", -17.0)) / 20)
         dem = float(dc.get("pad", 0.15))
@@ -158,7 +162,18 @@ class Luot2(Luot1):
             if v["dai"] > 0:
                 cua_so.append((max(0.0, v["bat_dau"] - dem), v["bat_dau"] + v["dai"] + dem))
         n = int(math.ceil(tong * SR))
-        giong = wave.open(str(ranh)) if ranh.exists() else None     # đọc từng khối, không nạp cả rãnh vào RAM
+        cua_so.sort()
+        dau = [a for a, _ in cua_so]
+        dai_nhat = max((z - a for a, z in cua_so), default=0.0)
+        # đọc từng khối, không nạp cả rãnh vào RAM
+        if ranh.exists():
+            giong_f = open(ranh, "rb")
+            doc_giong = lambda m: giong_f.read(m * 2)            # noqa: E731
+        elif ranh_cu.exists():
+            giong_f = wave.open(str(ranh_cu))
+            doc_giong = giong_f.readframes
+        else:
+            giong_f = None
         doc = None
         if info.get("has_audio", True):
             doc = subprocess.Popen([str(self.cfg["ffmpeg"]["ffmpeg"]), "-v", "error", "-nostdin", "-i", str(self.video),
@@ -166,38 +181,39 @@ class Luot2(Luot1):
                                    stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=_KHONG_CUA_SO)
         khoi = SR * 30
         min_k = np.ones(int(0.1 * SR), dtype=np.float32) / int(0.1 * SR)
+        w = _GhiAm(tam, 2, n, False)
         try:
-            with wave.open(str(tam), "wb") as w:
-                w.setnchannels(2)
-                w.setsampwidth(2)
-                w.setframerate(SR)
-                for b0 in range(0, n, khoi):
-                    b1 = min(n, b0 + khoi)
-                    m = b1 - b0
-                    tron = np.zeros((m, 2), dtype=np.float32)
-                    if giong is not None:
-                        v = np.frombuffer(giong.readframes(m), dtype="<i2").astype(np.float32) / 32767
-                        tron[:v.size] += v[:, None]
-                    if doc is not None:
-                        raw = doc.stdout.read(m * 8)
-                        nen = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2) if raw else np.zeros((0, 2))
-                        if nen.shape[0] < m:
-                            nen = np.vstack([nen, np.zeros((m - nen.shape[0], 2), np.float32)])
-                        bao = np.ones(m + 2 * min_k.size, dtype=np.float32)
-                        for a, z in cua_so:
-                            i0, i1 = int(a * SR) - b0 + min_k.size, int(z * SR) - b0 + min_k.size
-                            if i1 > 0 and i0 < bao.size:
-                                bao[max(0, i0):max(0, i1)] = ha
-                        bao = np.convolve(bao, min_k, mode="same")[min_k.size:min_k.size + m]
-                        tron += nen * bao[:, None]
-                    dinh = float(np.max(np.abs(tron))) if m else 0.0
-                    if dinh > 0.97:                              # chống méo khi cộng giọng + tiếng nền
-                        tron = np.tanh(tron * 0.9) / np.tanh(0.9) * 0.97
-                    w.writeframes((np.clip(tron, -1, 1) * 32767).astype("<i2").tobytes())
-                    self._tien_do("tron_am", int(b1 / n * 100))
+            for b0 in range(0, n, khoi):
+                b1 = min(n, b0 + khoi)
+                m = b1 - b0
+                tron = np.zeros((m, 2), dtype=np.float32)
+                if giong_f is not None:
+                    v = np.frombuffer(doc_giong(m), dtype="<i2").astype(np.float32) / 32767
+                    tron[:v.size] += v[:, None]
+                if doc is not None:
+                    raw = doc.stdout.read(m * 8)
+                    nen = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2) if raw else np.zeros((0, 2))
+                    if nen.shape[0] < m:
+                        nen = np.vstack([nen, np.zeros((m - nen.shape[0], 2), np.float32)])
+                    bao = np.ones(m + 2 * min_k.size, dtype=np.float32)
+                    # chỉ xét các đoạn thoại chạm khối này (phim dài có hàng chục nghìn đoạn)
+                    lo = bisect.bisect_left(dau, (b0 - min_k.size) / SR - dai_nhat - 1)
+                    hi = bisect.bisect_right(dau, (b1 + min_k.size) / SR + 1)
+                    for a, z in cua_so[lo:hi]:
+                        i0, i1 = int(a * SR) - b0 + min_k.size, int(z * SR) - b0 + min_k.size
+                        if i1 > 0 and i0 < bao.size:
+                            bao[max(0, i0):max(0, i1)] = ha
+                    bao = _trung_binh_truot(bao, min_k.size)[min_k.size:min_k.size + m]
+                    tron += nen * bao[:, None]
+                dinh = float(np.max(np.abs(tron))) if m else 0.0
+                if dinh > 0.97:                              # chống méo khi cộng giọng + tiếng nền
+                    tron = np.tanh(tron * 0.9) / np.tanh(0.9) * 0.97
+                w.ghi(tron)
+                self._tien_do("tron_am", int(b1 / n * 100))
         finally:
-            if giong is not None:
-                giong.close()
+            w.dong()
+            if giong_f is not None:
+                giong_f.close()
             if doc is not None:
                 doc.stdout.close()
                 doc.kill()
@@ -239,8 +255,12 @@ class Luot2(Luot1):
         dich = ra_dir / ten
         tam = self.thu_muc / "thanh_pham.dang_ghi.mp4"
         tam.unlink(missing_ok=True)
-        am = self.thu_muc / "am_thanh_tron.wav"
-        args = ["-i", str(self.video), "-i", str(am), "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=phu_de.ass",
+        am = self.thu_muc / "am_thanh_tron.pcm"
+        if am.exists():
+            vao_am = ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", str(am)]
+        else:                                                # trộn bằng bản cũ (trước 10/12)
+            vao_am = ["-i", str(self.thu_muc / "am_thanh_tron.wav")]
+        args = ["-i", str(self.video), *vao_am, "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=phu_de.ass",
                 *encoder_args("libx264", int(ff.get("crf", 20)), str(ff.get("preset", "veryfast"))),
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", str(ff.get("audio_bitrate", "192k")),
                 "-t", f"{float(info['duration']):.3f}", "-movflags", "+faststart", "-f", "mp4", str(tam)]
@@ -266,6 +286,15 @@ class Luot2(Luot1):
             raise
         self._ghi("ghep.json", {"thanh_pham": str(dich)})
         return f"{dich.name} ({doi_giay(ra['duration'])})"
+
+
+def _trung_binh_truot(x: np.ndarray, k: int) -> np.ndarray:
+    """= np.convolve(x, ones(k)/k, mode="same") nhưng nhanh ~15 lần (tổng dồn) — phim dài có hàng nghìn khối."""
+    bp = np.concatenate([np.zeros(k - 1), x.astype(np.float64), np.zeros(k - 1)])
+    cs = np.concatenate([[0.0], np.cumsum(bp)])
+    full = (cs[k:] - cs[:-k]) / k
+    s = (k - 1) // 2
+    return full[s:s + x.size].astype(np.float32)
 
 
 def luu_ban_dich(thu_muc: Path, cau: dict[str, dict], du: bool, canh_bao: list) -> None:
