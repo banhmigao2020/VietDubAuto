@@ -42,7 +42,7 @@ def test_H02_cai_dat_luu_rieng_khong_dong_config(mt):
     mt.mo()
     d = json.loads(_get(mt, "/api/cai_dat")[1])
     gt = {m["khoa"]: m["gia_tri"] for m in d["muc"]}
-    assert gt["xep_giong.tang_toc_toi_da"] == 1.35 and gt["subtitle.pad_x"] == 0.25 and gt["dieu_phoi.cong"] == mt.cong
+    assert gt["xep_giong.tang_toc_toi_da"] == 1.35 and gt["subtitle.hop_cao_them"] == 0.10 and gt["dieu_phoi.cong"] == mt.cong
     assert gt["ocr.region_y.0"] == 0.70 and gt["ocr.doc_lai_tai_cho"] is True
     # gửi cả bảng như trang Cài đặt: chỉ mục ĐỔI mới được ghi
     gui = dict(gt, **{"xep_giong.tang_toc_toi_da": "1.5", "ocr.region_y.0": 0.6, "ocr.doc_lai_tai_cho": False})
@@ -55,7 +55,7 @@ def test_H02_cai_dat_luu_rieng_khong_dong_config(mt):
     # sai -> từ chối, không ghi gì
     assert _post(mt, "/api/cai_dat", {"xep_giong.tang_toc_toi_da": 5})[0] == 400
     assert _post(mt, "/api/cai_dat", {"tts.api_key": "x"})[0] == 400
-    assert _post(mt, "/api/cai_dat", {"subtitle.pad_x": "abc"})[0] == 400
+    assert _post(mt, "/api/cai_dat", {"subtitle.bo_goc": "abc"})[0] == 400
     # mở lại ứng dụng: vẫn giữ cài đặt (đọc từ cai_dat.yaml)
     mt.dong()
     mt.mo()

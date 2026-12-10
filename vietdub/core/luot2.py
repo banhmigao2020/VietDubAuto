@@ -123,7 +123,8 @@ class Luot2(Luot1):
             return "không có câu nào cần lồng tiếng"
         cau = {str(c["id"]): c for c in self._cau()}
         do_dai = {k: v["den"] - v["tu"] for k, v in giong.items()}
-        lich = xep_lich([cau[k] for k in giong if k in cau], do_dai, tong, self.cfg)
+        # câu bỏ ([BỎ] / "Bỏ") không xếp giọng — kể cả khi đã có giọng tạo từ bản dịch cũ
+        lich = xep_lich([cau[k] for k in giong if k in cau and not cau[k].get("bo")], do_dai, tong, self.cfg)
         chong = kiem_tra_chong(lich, self.cfg)
         if chong:                                          # không bao giờ được xảy ra — mục 10.2 bước 6
             raise can_xem("xep_giong", f"Lịch giọng có chỗ chồng tiếng: {chong[:3]}", "Gửi tui file nhat_ky.txt.")

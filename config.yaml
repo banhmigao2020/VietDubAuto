@@ -98,6 +98,15 @@ subtitle:
   cover_color: "000000"
   text_color: "FFFFFF"
   use_speech_time_for_subs: false
+  # Hộp gọn (10/12): hộp cao xấp xỉ chữ Trung, chữ Việt tự co theo hộp, bo 4 góc. false = kiểu hộp cũ
+  # (khi đó mới dùng font_size_ratio / pad_x / pad_y ở trên).
+  hop_gon: true
+  hop_cao_them: 0.10             # hộp cao hơn chữ Trung 10%
+  bo_goc: 0.25                   # bán kính bo góc = 1/4 chiều cao hộp
+  dem_ngang: 0.30
+  rong_toi_da: 0.90              # chữ Việt 1 dòng rộng tối đa 90% khung hình, quá thì co chữ rồi mới xuống dòng
+  co_chu_toi_da: 0.050
+  co_chu_toi_thieu: 0.030
 
 qc:
   max_duration_diff_seconds: 0.6

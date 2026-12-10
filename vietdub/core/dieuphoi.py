@@ -48,6 +48,7 @@ DUOC_PHEP = {
     "dich_ai": {"cho_ban_dich"},                    # phần 2.5: gửi AI dịch (song song với cách dịch thủ công)
     "dung_ai": {"dang_dich_ai"},
     "don_dep": {"xong"},
+    "sua_quet_chu": {"xong"},                       # 10/12: quét lại phút hỏng (logo...), giữ bản dịch + giọng cũ
 }
 
 MA_XONG, MA_LOI_TAM, MA_LOI_CAN_XEM, MA_CHO_DICH = 0, 2, 3, 5
@@ -69,7 +70,8 @@ LENH_AN = {"sua_ban_dich"}                           # thao tác của màn hìn
 def nut_duoc_bam(v: dict, ca_an: bool = False) -> list[str]:
     out = [k for k, tt in DUOC_PHEP.items() if v["trang_thai"] in tt and (ca_an or k not in LENH_AN)]
     if v.get("da_don"):
-        out = [k for k in out if k not in ("don_dep", "long_tieng_lai")]   # đã dọn tạm: chỉ còn làm lại từ đầu
+        # đã dọn tạm: chỉ còn làm lại từ đầu
+        out = [k for k in out if k not in ("don_dep", "long_tieng_lai", "sua_quet_chu")]
     return out
 
 
@@ -343,6 +345,11 @@ class BoDieuPhoi(threading.Thread):
                     ghi_chu += f" (AI tự dịch đang bật nhưng chưa dùng được: {c['loi']})"
                 else:
                     tt, ghi_chu = "dang_dich_ai", f"Đã xuất '{ten}'. AI tự dịch đang bật — sắp gửi AI dịch."
+            from .sua_quet import dang_sua
+            if dang_sua(self._thu_muc_cua(v)):
+                # sửa chỗ quét sai: xét ngay bản dịch cũ (ID cũ giữ nguyên) — không có câu mới thì lồng tiếng luôn
+                ghi_chu = "Sửa chỗ quét sai: gộp câu xong, đang ghép bản dịch cũ..."
+                self._bd_can_xet.add(v["id"])
             self.kho.cap_nhat(v["id"], trang_thai=tt, pid=None, buoc="", phan_tram=100 if tt == "cho_ban_dich" else 0,
                               loi="", so_lan_thu=0, ghi_chu=ghi_chu)
             log.info("Xong lượt 1, %s: %s", "gửi AI dịch" if tt == "dang_dich_ai" else "chờ bản dịch", v["ten_file"])
@@ -494,6 +501,13 @@ class BoDieuPhoi(threading.Thread):
                     pass
                 self.kho.cap_nhat(vid, ghi_chu=f"Bản dịch có {len(loi)} lỗi (đã nhận {so}) — xem '{bc.name}' trong "
                                                 "'2. Da dich', sửa file rồi lưu lại. Lỗi đầu: " + loi[0][1])
+                continue
+            from .sua_quet import dang_sua
+            if kt["thieu"] and dang_sua(tm):
+                xk = self._doc_json(tm / "xuat_can_dich.json") or {}
+                self.kho.cap_nhat(vid, ghi_chu=f"Sửa chỗ quét sai: còn {len(kt['thieu'])} câu mới chưa dịch (ID "
+                                                f"{bd.rut_gon_ds(kt['thieu'])}). Bấm '🤖 Dịch bằng AI', hoặc dịch file "
+                                                f"'{Path(str(xk.get('xlsx') or '')).name}' trong '1. Can dich'.")
                 continue
             if kt["thieu"]:
                 self.kho.cap_nhat(vid, ghi_chu=f"Đã nhận {so}, còn thiếu ID {bd.rut_gon_ds(kt['thieu'])}. Dịch nốt "
@@ -718,6 +732,31 @@ class BoDieuPhoi(threading.Thread):
         self.kho.cap_nhat(v["id"], trang_thai="cho_ban_dich", vi_tri=None, so_lan_thu=0, loi="", buoc="",
                           phan_tram=0, ten_trong_da_xu_ly="", ghi_chu="Lồng tiếng lại: đang đọc bản dịch (bản đã có "
                                                                    "+ file mới trong '2. Da dich')...")
+
+    def _lenh_sua_quet_chu(self, v: dict):
+        """Quét lại các phút quét hỏng + gộp câu lại (cắt chữ logo), giữ ID / bản dịch / giọng của câu cũ, rồi lồng
+        tiếng lại. Không xóa gì: kết quả cũ cất trong thư mục tạm (xem sua_quet.py)."""
+        from .sua_quet import chuan_bi
+        tm = self._thu_muc_cua(v)
+        if not (tm / "cau.json").exists() or not (tm / "quet_chu").is_dir():
+            raise LoiThaoTac("Dữ liệu tạm của video này không còn (đã dọn?) — dùng 'Làm lại từ đầu'.", 409)
+        if v["trang_thai"] == "xong":
+            self._dua_goc_ve(v)
+        try:
+            info = chuan_bi(tm, self.cfg)
+        except OSError as e:
+            raise LoiThaoTac(f"Không chuẩn bị được dữ liệu tạm: {e}", 409)
+        n = len(info["hong"])
+        phut = ", ".join(str(d + 1) for d in info["hong"][:12]) + (" ..." if n > 12 else "")
+        ghi = (f"Sửa chỗ quét sai: quét lại {n} phút hỏng (phút thứ {phut})" if n
+               else "Sửa chỗ quét sai: không thấy phút nào quét hỏng — chỉ lọc lại chữ logo")
+        if info["logo"]:
+            ghi += f"; chữ logo: {', '.join(info['logo'][:3])}"
+        self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, so_lan_thu=0, loi="", buoc="",
+                          phan_tram=0, thu_lai_luc=None, ten_trong_da_xu_ly="",
+                          ghi_chu=ghi + ". Giữ bản dịch + giọng cũ.")
+        log.info("Sửa chỗ quét sai '%s': %s", v["ten_file"], ghi)
+        return {"so_phut": n, "phut": [d + 1 for d in info["hong"]], "logo": info["logo"]}
 
     def _lenh_sua_ban_dich(self, v: dict, du_lieu: dict):
         """Màn hình sửa bản dịch: ghi các câu fen sửa (thắng mọi file), rồi

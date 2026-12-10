@@ -21,11 +21,14 @@ MA_RE = re.compile(r"(?<![A-Za-z0-9])(VD\d{4})(?!\d)", re.IGNORECASE)
 # câu fen / AI cố ý bỏ (watermark, quảng cáo, không phải lời thoại): không lồng tiếng, không phụ đề, giữ tiếng gốc
 CAU_BO = "[BỎ]"
 _BO_RE = re.compile(r"^\s*[\[(<]\s*(bỏ|bo|bỏ qua|bo qua|skip)\s*[\])>]\s*$", re.IGNORECASE)
+# 10/12: AI khác hay ghi trơn "Bỏ" (không ngoặc) cho dòng watermark — cả ô chỉ có đúng chữ đó cũng tính là bỏ
+_BO_TRON_RE = re.compile(r"^\s*(bỏ|bỏ qua|skip)\s*$", re.IGNORECASE)
 
 
 def la_cau_bo(vi) -> bool:
     import unicodedata
-    return bool(_BO_RE.match(unicodedata.normalize("NFC", str(vi or ""))))
+    t = unicodedata.normalize("NFC", str(vi or ""))
+    return bool(_BO_RE.match(t) or _BO_TRON_RE.match(t))
 _HAN = re.compile(r"[㐀-鿿]")
 DUOI_NHAN = {".xlsx", ".xlsm", ".txt", ".md", ".csv"}
 TEN_COT_VI = {"TIENG_VIET", "TIENGVIET", "BAN_DICH", "BANDICH", "VI", "VIET", "VIETNAMESE", "DICH",
