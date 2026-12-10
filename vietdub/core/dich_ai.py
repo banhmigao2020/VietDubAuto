@@ -572,17 +572,33 @@ class DichAI:
             for k, x in self._doc(f, {}).get("da_sua", {}).items():
                 ket_qua[int(k)] = {**ket_qua.get(int(k), {}), "vi": x, "da_sua": True}
             return len(self._doc(f, {}).get("da_sua", {}))
-        loi = {int(c["id"]): self._loi_cau(int(c["id"]), (ket_qua.get(int(c["id"])) or {}).get("vi", ""), c["zh"],
-                                           toi_da[int(c["id"])]) for c in can}
-        loi = {i: l for i, l in loi.items() if l}
-        da_sua: dict[str, str] = {}
+        # 10/12: lưu sau MỖI nhóm 20 câu (sua_tam.json) — tắt ngang / bấm Dừng rồi chạy lại thì sửa tiếp từ nhóm đang
+        # dở, không gửi lại (không trả tiền lại) các nhóm đã sửa
+        f_tam = self.d / "sua_tam.json"
+        tam = self._doc(f_tam, {}) or {}
+        if tam.get("loi"):
+            loi = {int(i): l for i, l in tam["loi"].items()}
+            da_sua: dict[str, str] = dict(tam.get("da_sua") or {})
+            bat_dau = int(tam.get("xong_den") or 0)
+            for k, x in da_sua.items():
+                ket_qua[int(k)] = {**ket_qua.get(int(k), {}), "vi": x, "da_sua": True}
+        else:
+            loi = {int(c["id"]): self._loi_cau(int(c["id"]), (ket_qua.get(int(c["id"])) or {}).get("vi", ""),
+                                               c["zh"], toi_da[int(c["id"])]) for c in can}
+            loi = {i: l for i, l in loi.items() if l}
+            da_sua, bat_dau = {}, 0
         if loi and self.tang_2:
             may = self.may[self.tang_2]
             he_thong = PROMPT_SUA.format(ho_so=json.dumps(self.ho_so, ensure_ascii=False))
             vi_tri = {int(c["id"]): k for k, c in enumerate(cau)}
             ids = sorted(loi)
-            self.ghi(f"Sửa {len(ids)} câu lỗi bằng {may.ten}")
-            for k in range(0, len(ids), 20):
+            self.ghi(f"Sửa {len(ids)} câu lỗi bằng {may.ten}"
+                     + (f" — sửa tiếp từ câu thứ {bat_dau + 1} (đã sửa xong {bat_dau} câu ở lần trước)" if bat_dau else ""))
+            for k in range(bat_dau, len(ids), 20):
+                self._kiem_dung()
+                # mốc: các nhóm trước câu thứ k đã sửa xong (ghi trước khi gửi nhóm k)
+                self._ghi_json(f_tam, {"loi": {str(i): l for i, l in loi.items()}, "xong_den": k, "da_sua": da_sua})
+                self._ghi_json(self.d / "token.json", self.token)
                 nhom = ids[k:k + 20]
                 self.bao(f"Dịch bằng AI: sửa câu lỗi {k + 1}–{k + len(nhom)}/{len(ids)}", 90)
                 ngu_canh = []
@@ -614,6 +630,7 @@ class DichAI:
                             ket_qua[i] = {**(ket_qua.get(i) or {}), "vi": x["vi"], "da_sua": True}
                             da_sua[str(i)] = x["vi"]
         self._ghi_json(f, {"da_sua": da_sua, "loi_truoc_khi_sua": {str(i): l for i, l in loi.items()}})
+        f_tam.unlink(missing_ok=True)
         return len(da_sua)
 
     def _ghi_excel(self, cau: list[dict], ket_qua: dict[int, dict], toi_da: dict[int, int]) -> Path:

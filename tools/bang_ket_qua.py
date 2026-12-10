@@ -100,6 +100,7 @@ MO_TA = {
     "A11": "Cài đặt dịch AI + key trên giao diện",
     "A12": "Tắt ngang khi AI đang dịch, mở lại dịch tiếp",
     "A13": "Trang web lạ không đổi được key",
+    "A14": "Tắt ngang lúc AI đang sửa câu lỗi: mở lại sửa tiếp từ nhóm đang dở, không sửa lại từ đầu",
     "N01": "Nghe tiếng: chia đoạn 10 phút, cắt đúng chỗ lặng",
     "N02": "Nghe tiếng theo đoạn có tiến độ thật",
     "N03": "Tắt ngang khi đang nghe tiếng: nghe tiếp, không nghe lại đoạn cũ",

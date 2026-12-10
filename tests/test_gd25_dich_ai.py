@@ -285,3 +285,37 @@ def test_A13_trang_la_khong_doi_duoc_key(mt):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req, timeout=10)
     assert e.value.code == 400 and not (mt.goc / "bi_mat.yaml").exists()
+
+
+def test_A14_tat_ngang_luc_sua_cau_loi_mo_lai_sua_tiep(tmp_path, ai, monkeypatch):
+    """Fen hỏi 10/12 (VD0002 đang 'sửa câu lỗi 241–260/4630'): trước đây tắt ngang lúc sửa thì mở lại sửa lại từ
+    câu 1, trả tiền lại. Nay lưu sau mỗi nhóm 20 câu: mở lại chỉ gửi các nhóm chưa sửa."""
+    import vietdub.core.dich_ai as da
+    cau = [{"id": i, "start": 2.0 * i, "end": 2.0 * i + 1.8, "zh": "此事关系重大，不可声张。"} for i in range(1, 46)]
+    cfg, tm = _cfg(tmp_path / "goc", ai, {"tang_2": "claude_sonnet", "so_cau_moi_lo": 60},
+                   {"anthropic_api_key": "daihet-anthropic-abcd1234"})
+    (tm / "cau.json").write_text(json.dumps(cau, ensure_ascii=False), encoding="utf-8")
+    goi_that = da.MayAI.goi
+    dem = {"sua": 0}
+
+    def goi_roi_tat(self, he_thong, nguoi, json_mode=True):    # sửa xong nhóm thứ 2 thì "tắt ngang"
+        kq = goi_that(self, he_thong, nguoi, json_mode)
+        if "CẦN SỬA:" in nguoi:
+            dem["sua"] += 1
+            if dem["sua"] == 2:
+                raise KeyboardInterrupt("tắt ngang")
+        return kq
+    monkeypatch.setattr(da.MayAI, "goi", goi_roi_tat)
+    with pytest.raises(KeyboardInterrupt):
+        _chay(cfg, tm)
+    tam = json.loads((tm / "dich_ai" / "sua_tam.json").read_text(encoding="utf-8"))
+    assert tam["xong_den"] == 20 and len(tam["da_sua"]) == 20 and len(tam["loi"]) == 45
+    monkeypatch.setattr(da.MayAI, "goi", goi_that)
+    kq = _chay(cfg, tm)                                         # mở lại
+    sua = [x["ids"] for x in ai.lan("sua")]
+    assert sua == [list(range(1, 21)), list(range(21, 41)), list(range(21, 41)), list(range(41, 46))], sua
+    assert len(ai.lan("dich")) == 1, "các lô dịch không gửi lại"
+    assert kq["da_sua"] == 45 and kq["da_dich"] == 45
+    assert not (tm / "dich_ai" / "sua_tam.json").exists() and (tm / "dich_ai" / "sua.json").exists()
+    vi = _doc_excel(cfg["da_dich_dir"] / "Tập 01 – Phim thử [VD0001] - AI dich.xlsx")
+    assert all(vi[i] == VI_AI.get(i, f"Câu số {i} đã dịch xong") for i in range(1, 46)), vi
