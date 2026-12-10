@@ -140,6 +140,21 @@ def dang_sua(tm: Path) -> bool:
     return (tm / TEP).exists() and (tm / "cau_truoc_sua.json").exists()
 
 
+def id_da_bo(tm: Path, con: set[int] | dict) -> set[int]:
+    """ID của các câu đã bị 'Sửa chỗ quét sai' bỏ đi (dòng logo, chữ rác): có trong bảng câu trước khi sửa, không còn
+    trong bảng câu hiện tại. File dịch cũ của fen còn các dòng này — bỏ qua lặng lẽ, không tính là lỗi."""
+    out: set[int] = set()
+    for ten in ("cau_goc_truoc_sua.json", "cau_truoc_sua.json"):
+        for c in _doc(tm / ten, []) or []:
+            try:
+                i = int(c["id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if i not in con:
+                out.add(i)
+    return out
+
+
 def _khoa(zh: str, logo: list[str]) -> str:
     from ..logo import cat_logo
     return _DAU.sub("", cat_logo(zh or "", logo)[0])

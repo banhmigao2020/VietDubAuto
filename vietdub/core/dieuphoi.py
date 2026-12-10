@@ -469,7 +469,11 @@ class BoDieuPhoi(threading.Thread):
             tm = self._thu_muc_cua(vu)
             nhan = self._doc_json(tm / "ban_dich_nhan.json") or {"cau": {}, "file": {}}
             loi_file = list(doc.loi)
-            la = sorted({i for i, _, _ in doc.dong if i not in u.cau})
+            la = {i for i, _, _ in doc.dong if i not in u.cau}
+            if la:
+                from .sua_quet import id_da_bo
+                la -= id_da_bo(tm, u.cau)                     # dòng logo / rác đã bị 'Sửa chỗ quét sai' bỏ đi
+            la = sorted(la)
             if la:
                 loi_file.append(f"có {len(la)} ID không có trong phim: {bd.rut_gon_ds(la)}")
             for i, vi, _ in doc.dong:

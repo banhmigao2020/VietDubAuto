@@ -260,3 +260,56 @@ def test_Q08_nut_sua_cho_quet_sai_chay_that(tao_mt):
     assert all(VI[i] in srt for i in VI), "bản dịch cũ dùng tiếp"
     assert (tm / "cau_truoc_sua.json").exists() and (tm / "ban_dich_nhan_truoc_sua.json").exists()
     assert (mt.ra / "Tập 01 – Phim thử_VI.mp4").exists() and (mt.vgoc / "_da_xu_ly" / ten).exists()
+
+
+@can_ffmpeg
+def test_Q09_file_dich_cu_con_dong_da_bo_khong_bao_loi(tao_mt):
+    """Lỗi fen gặp 10/12: sau 'Sửa chỗ quét sai', file dịch cũ còn 290 dòng logo đã bị bỏ -> báo 'ID không có trong
+    phim' và đứng ở 'Chờ bản dịch'. Nay các ID đó bỏ qua lặng lẽ; ID lạ thật vẫn báo lỗi."""
+    from test_gd2_dich_ngoai import VI, _excel_dich, _mo
+    mt, ten, v = _mo(tao_mt)
+    _excel_dich(mt, v, "ban dich.xlsx")
+    mt.cho_tt(ten, "xong", 240)
+    tm = mt.thu_muc_cua(ten)
+    # giả lập bảng câu cũ có 1 dòng logo (ID 99) — quét lại sẽ không còn dòng này
+    cau = json.loads((tm / "cau.json").read_text(encoding="utf-8"))
+    cau.append({**cau[-1], "id": "99", "zh": "黑熊影视", "start": cau[-1]["end"] + 0.5, "end": cau[-1]["end"] + 1.5})
+    (tm / "cau.json").write_text(json.dumps(cau, ensure_ascii=False), encoding="utf-8")
+    # và 1 câu thật chưa có bản dịch -> video phải chờ bản dịch sau khi sửa
+    nhan = json.loads((tm / "ban_dich_nhan.json").read_text(encoding="utf-8"))
+    nhan["cau"].pop(str(cau[0]["id"]))
+    (tm / "ban_dich_nhan.json").write_text(json.dumps(nhan, ensure_ascii=False), encoding="utf-8")
+    ma, kq = mt.bam(ten, "sua_quet_chu", "xong")
+    assert ma == 200, kq
+    mt.cho_tt(ten, "cho_ban_dich", 240)
+    import time
+    for _ in range(100):                                   # chờ bộ nhận bản dịch xét xong bản dịch cũ
+        x = mt.v(ten)
+        if "còn 1 câu" in x["ghi_chu"]:
+            break
+        time.sleep(0.2)
+    assert "Sửa chỗ quét sai: còn 1 câu mới chưa dịch" in x["ghi_chu"], x["ghi_chu"]
+    assert "99" not in {c["id"] for c in json.loads((tm / "cau.json").read_text(encoding="utf-8"))}
+
+    def them_dong(ws, i=99, chu="黑熊影视"):
+        r = ws.max_row + 1
+        ws.cell(r, 1).value, ws.cell(r, 3).value, ws.cell(r, 5).value = i, chu, "Bỏ"
+    # file dịch đầy đủ, còn dòng ID 99 đã bị bỏ -> không lỗi, lồng tiếng luôn
+    goc = mt.goc / "1. Can dich"
+    for f in goc.glob(f"*[[]{v['ma_phim']}[]].xlsx"):
+        f.unlink()
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "DICH"
+    ws.append(["ID", "THOI_GIAN", "TIENG_TRUNG", "SO_TIENG_TOI_DA", "TIENG_VIET"])
+    for c in cau[:-1]:
+        ws.append([int(c["id"]), "", c["zh"], 99, VI[int(c["id"])]])
+    them_dong(ws)
+    wb.save(mt.goc / "_tam.xlsx")
+    import os
+    os.replace(mt.goc / "_tam.xlsx", mt.goc / "2. Da dich" / f"Phim thử [{v['ma_phim']}] lan 2.xlsx")
+    x = mt.cho_tt(ten, "xong", 300)
+    assert x["loi"] == "" and not list((mt.goc / "2. Da dich").glob("*kiem_tra*"))
+    srt = (mt.ra / "Tập 01 – Phim thử.vi.srt").read_text(encoding="utf-8")
+    assert all(VI[i] in srt for i in VI)
