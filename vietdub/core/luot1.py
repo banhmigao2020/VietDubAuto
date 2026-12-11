@@ -161,6 +161,10 @@ class Luot1:
         if info["duration"] < 1 or info["width"] < 16 or info["height"] < 16:
             raise can_xem("kiem_tra", f"Video quá ngắn hoặc không có hình (dài {info['duration']:.1f} giây).",
                           "Kiểm tra lại file video.")
+        try:
+            info["dung_luong"] = self.video.stat().st_size   # 11/12: để nhận ra phim mới trùng tên phim đã xong
+        except OSError:
+            pass
         self._ghi("kiem_tra.json", info)
         return (f"{info['width']}x{info['height']}, dài {doi_giay(info['duration'])}"
                 + ("" if info["has_audio"] else ", KHÔNG có tiếng"))
