@@ -31,7 +31,8 @@ def _tim(thu_muc: Path, venv_cu: Path) -> tuple[str, str]:
                         capture_output=True, text=True, timeout=120)
     dong = [d for d in kq.stdout.splitlines() if d.startswith("PY=[")]
     assert dong, kq.stdout + kq.stderr
-    return dong[-1][4:-1], kq.stdout
+    py = dong[-1][4:-1]
+    return ("" if py == "!PY!" else py), kq.stdout          # biến chưa đặt thì cmd in nguyên chữ !PY!
 
 
 def test_T01_bo_qua_moi_truong_thieu_thu_vien(tmp_path):

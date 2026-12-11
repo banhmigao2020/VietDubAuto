@@ -236,6 +236,7 @@ def test_L10_chay_that_file_KIEM_TRA_bat(tmp_path):
     for ten in ("vietdub", "tools", "mau"):
         shutil.copytree(GOC_REPO / ten, goc / ten, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(GOC_REPO / "KIEM_TRA.bat", goc / "KIEM_TRA.bat")
+    shutil.copy(GOC_REPO / "TIM_PYTHON.bat", goc / "TIM_PYTHON.bat")
     import yaml
     (goc / "config.yaml").write_text(yaml.safe_dump({"asr": {"engine": "tat"}}, allow_unicode=True),
                                      encoding="utf-8")
