@@ -118,7 +118,35 @@ def test_H05_chi_tiet_cac_buoc_va_don_tat_ca(tao_mt):
     assert ma == 200 and kq["ok"] and kq["da_don"] == 1, kq
     mt.cho(lambda: not tm.exists(), 30, "dọn tạm không xóa thư mục tạm")
     assert (mt.ra / "Tập 01 – Phim thử_VI.mp4").exists(), "dọn tạm không được đụng thành phẩm"
-    assert [n["ma"] for n in mt.v(ten)["nut"]] == ["lam_lai"]
+    assert [n["ma"] for n in mt.v(ten)["nut"]] == ["lam_lai", "an_khoi_ds"]
+
+
+def test_H07_an_video_da_xong_khoi_danh_sach(tao_mt):
+    """Fen hỏi 11/12: xóa video đã xong khỏi danh sách. Nút ẩn từng video + nút ẩn tất cả; không đụng thành phẩm,
+    video gốc trong _da_xu_ly; thả lại video vào Video gốc thì hiện lại."""
+    mt, ten, v = _xong(tao_mt)
+    vid = v["id"]
+    tm = mt.thu_muc_cua(ten)
+    assert "an_khoi_ds" in [n["ma"] for n in mt.v(ten)["nut"]]
+    # ẩn tất cả
+    ma, kq = _post(mt, "/api/an_tat_ca_xong", {})
+    assert ma == 200 and kq["ok"] and kq["da_an"] == 1, kq
+    ds = json.loads(_get(mt, "/api/video")[1])
+    assert ds["so_an"] == 1 and all(x["id"] != vid for x in ds["danh_sach"])
+    mt.cho(lambda: not tm.exists(), 30, "ẩn khỏi danh sách phải dọn dữ liệu tạm")
+    goc_xong = mt.vgoc / "_da_xu_ly" / ten
+    assert (mt.ra / "Tập 01 – Phim thử_VI.mp4").exists() and goc_xong.exists(), "không đụng thành phẩm / video gốc"
+    assert _post(mt, "/api/an_tat_ca_xong", {})[1]["da_an"] == 0, "đã ẩn rồi thì thôi"
+    # bấm từng video (gọi thẳng API) cho video đã ẩn: vẫn trả ok (trạng thái xong)
+    ma, kq = _post(mt, f"/api/video/{vid}/an_khoi_ds", {"trang_thai": "xong"})
+    assert ma == 200, kq
+    # thả lại video vào Video gốc -> hiện lại, xử lý lại
+    shutil.copy(goc_xong, mt.vgoc / ten)
+    mt.cho(lambda: mt.v(ten) is not None, 30, "thả lại video phải hiện lại trong danh sách")
+    assert "thả lại" in mt.v(ten)["ghi_chu"]
+    assert json.loads(_get(mt, "/api/video")[1])["so_an"] == 0
+    trang = _get(mt, "/")[1].decode("utf-8")
+    assert "Ẩn mọi video đã xong" in trang and "an_khoi_ds:" in trang
 
 
 @can_ffmpeg

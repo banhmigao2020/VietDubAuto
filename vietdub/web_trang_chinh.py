@@ -313,6 +313,18 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
                     loi.append(f"{v['ten_file']}: {e.thong_bao}")
         return jsonify({"ok": not loi, "da_don": xong, "loi": loi})
 
+    @app.post("/api/an_tat_ca_xong")
+    def an_tat_ca_xong():
+        xong, loi = 0, []
+        for v in kho.tat_ca():
+            if v["trang_thai"] == "xong" and not v.get("an"):
+                try:
+                    bo.goi("an_khoi_ds", v["id"], "xong")
+                    xong += 1
+                except LoiThaoTac as e:
+                    loi.append(f"{v['ten_file']}: {e.thong_bao}")
+        return jsonify({"ok": not loi, "da_an": xong, "loi": loi})
+
 
 _CSS = """body{font-family:Segoe UI,Arial,sans-serif;margin:20px;color:#222}a{color:#0b5cad}
 .dau{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.dau h2{margin:0 10px 0 0}
@@ -336,7 +348,8 @@ TRANG_CHINH = """<!doctype html><html lang="vi"><meta charset="utf-8"><title>Vie
 (bấm tên video) hoặc lưu vào <b>2. Da dich</b> → thành phẩm ở <b>Video thành phẩm</b>.</p>
 <div id="tb" class="gc"></div><div id="vd" class="vd" style="display:none"></div>
 <table><thead><tr><th>#</th><th>Video</th><th>Trạng thái</th><th>Ghi chú / lỗi</th><th></th></tr></thead><tbody id="ds"></tbody></table>
-<p><button class="nut" onclick="dontat()">🗑 Dọn dữ liệu tạm của mọi video đã xong</button>
+<p><button class="nut" onclick="antat()">🗂 Ẩn mọi video đã xong</button> <span id="so_an" class="gc"></span><br>
+<button class="nut" onclick="dontat()">🗑 Dọn dữ liệu tạm của mọi video đã xong</button>
 <span class="gc">(giải phóng ổ đĩa; không đụng video thành phẩm)</span></p>
 <script>
 const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -348,6 +361,7 @@ long_tieng_lai:'Lồng tiếng lại? Giữ quét chữ, đọc thêm bản dị
 chay_tiep:'Chạy tiếp video này từ bước bị lỗi? Mọi bước đã xong được giữ nguyên.',
 dich_ai:'Gửi AI dịch video này? (AI chọn ở Cài đặt → Dịch bằng AI; tốn vài trăm tới vài nghìn đồng/tập.) Câu fen đã dịch được giữ nguyên. Dịch xong tự lồng tiếng.',
 dung_ai:'Dừng AI? Video về "Chờ bản dịch", fen dịch tay như thường. Phần AI đã dịch được giữ, bấm lại "Dịch bằng AI" thì dịch tiếp, không tốn tiền phần cũ.',
+an_khoi_ds:'Ẩn video này khỏi danh sách? Dữ liệu tạm của nó được dọn luôn. Video thành phẩm và video gốc (Video gốc\\\\_da_xu_ly) giữ nguyên. Muốn hiện lại thì thả lại video vào Video gốc.',
 sua_quet_chu:'Sửa chỗ quét sai? VietDub quét lại các phút bị sót phụ đề, bỏ chữ logo, giữ bản dịch + giọng cũ. Câu mới (nếu có) cần dịch thêm, rồi ghép lại video. Không xóa gì.'};
 const pt=g=>g==null?'':(g<60?'< 1 phút':`~${Math.round(g/60)} phút`);
 async function tai(){try{
@@ -358,6 +372,7 @@ async function tai(){try{
   <td>${v.loi?`<div class="loi">${e(v.loi)}</div>`:''}<div class="gc">${e(v.ghi_chu)}</div></td>
   <td>${v.nut.map(n=>`<button class="nut" onclick="bam(${v.id},'${n.ma}','${v.trang_thai}')">${e(n.nhan)}</button>`).join('')}</td></tr>`).join('')
   ||'<tr><td colspan="5" class="gc">Chưa có video nào. Thả video vào thư mục Video gốc.</td></tr>';
+ document.getElementById('so_an').textContent=r.so_an?`(đang ẩn ${r.so_an} video đã xong; thả lại video vào Video gốc thì hiện lại)`:'';
  const b=await (await fetch('/api/ban_dich')).json(),d=document.getElementById('vd');
  d.style.display=b.chua_nhan_ra.length?'block':'none';
  d.innerHTML='<b>File trong "2. Da dich" chưa dùng được:</b><br>'+b.chua_nhan_ra.map(x=>`${e(x.file)}: ${e(x.ly_do)}`).join('<br>');
@@ -366,6 +381,8 @@ async function bam(id,ma,tt){if(!confirm(HQ[ma]||'Chắc chắn?'))return;
  const r=await fetch(`/api/video/${id}/${ma}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trang_thai:tt})});
  const j=await r.json();if(!j.ok)alert(j.loi);tai()}
 async function mo(t){const j=await (await fetch('/api/mo_thu_muc/'+t,{method:'POST'})).json();if(!j.ok)alert(j.loi)}
+async function antat(){if(!confirm('Ẩn MỌI video đã xong khỏi danh sách? Dữ liệu tạm của chúng được dọn luôn. Video thành phẩm và video gốc giữ nguyên.'))return;
+ const j=await (await fetch('/api/an_tat_ca_xong',{method:'POST'})).json();alert(`Đã ẩn ${j.da_an} video`+(j.loi.length?'\\n'+j.loi.join('\\n'):''));tai()}
 async function dontat(){if(!confirm('Xóa dữ liệu tạm của MỌI video đã xong? Video thành phẩm giữ nguyên; các video đó chỉ còn "Làm lại từ đầu".'))return;
  const j=await (await fetch('/api/don_tam_tat_ca',{method:'POST'})).json();alert(`Đã dọn ${j.da_don} video`+(j.loi.length?'\\n'+j.loi.join('\\n'):''));tai()}
 tai();setInterval(tai,3000);

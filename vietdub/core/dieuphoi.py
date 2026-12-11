@@ -48,6 +48,7 @@ DUOC_PHEP = {
     "dich_ai": {"cho_ban_dich"},                    # phần 2.5: gửi AI dịch (song song với cách dịch thủ công)
     "dung_ai": {"dang_dich_ai"},
     "don_dep": {"xong"},
+    "an_khoi_ds": {"xong"},                         # 11/12: ẩn video đã xong khỏi danh sách (dọn luôn dữ liệu tạm)
     "sua_quet_chu": {"xong"},                       # 10/12: quét lại phút hỏng (logo...), giữ bản dịch + giọng cũ
 }
 
@@ -243,7 +244,7 @@ class BoDieuPhoi(threading.Thread):
                         pass
                 self._kich_thuoc[v["id"]] = (size, 0)
                 self.kho.cap_nhat(v["id"], trang_thai="dang_chep", vi_tri=None, so_lan_thu=0, loi="",
-                                  da_don=0, ten_trong_loai_bo="", ghi_chu="Video được thả lại — sẽ xử lý lại")
+                                  da_don=0, an=0, ten_trong_loai_bo="", ghi_chu="Video được thả lại — sẽ xử lý lại")
         for ten, v in theo_ten.items():
             if ten in co_mat:
                 continue
@@ -806,6 +807,13 @@ class BoDieuPhoi(threading.Thread):
         self._da_chet.add(v["id"])
         self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
                           ghi_chu="", buoc="", phan_tram=0, thu_lai_luc=None, da_don=0, ten_trong_da_xu_ly="")
+
+    def _lenh_an_khoi_ds(self, v: dict):
+        """Ẩn video đã xong khỏi danh sách + dọn dữ liệu tạm. Không đụng video thành phẩm, video gốc trong _da_xu_ly.
+        Dòng vẫn giữ trong csdl (mã VD không dùng lại); thả lại video vào Video gốc thì hiện lại."""
+        if not v["da_don"]:
+            self._xoa_tam_hoac_bao(v, "ẩn khỏi danh sách")
+        self.kho.cap_nhat(v["id"], da_don=1, an=1)
 
     def _lenh_don_dep(self, v: dict):
         self._xoa_tam_hoac_bao(v, "dọn dữ liệu tạm")
