@@ -5,6 +5,7 @@ Gemini) và kiểu Anthropic (/anthropic/messages — Claude). Cách cư xử ch
   dung    trả đúng                       sai     401 (key sai)
   het     429 hết tiền (billing)         cham    mỗi lần gọi chờ 'cham_giay' rồi mới trả
   thieu   lần đầu mỗi lô bỏ sót 1 câu    dai     lần đầu câu 3 dài quá (để bước sửa câu lỗi sửa)
+  daihet  câu nào dịch ra cũng dài quá (cả phim phải sửa câu lỗi, nhiều nhóm)
   loi500  2 lần đầu trả 500              tuchoi  từ chối dịch lô có câu 2
 """
 from __future__ import annotations
@@ -122,6 +123,9 @@ class AIGia:
                 self._da_thieu.add((key, tuple(ids)))
                 continue
             vi = self.vi.get(i, f"Câu số {i} đã dịch xong")
+            if loai == "dich" and hv == "daihet":          # câu nào cũng dài quá -> cả phim phải sửa câu lỗi
+                vi = ("Chuyện này vô cùng hệ trọng, tuyệt đối không được để cho bất kỳ ai ở bên ngoài cung điện "
+                      "biết được dù chỉ một chút xíu nào cả nhé các ngươi")
             if loai == "dich" and hv == "dai" and i == 3 and not self._da_dai:
                 self._da_dai = True
                 vi = ("Chuyện này vô cùng hệ trọng, tuyệt đối không được để cho bất kỳ ai ở bên ngoài cung điện "

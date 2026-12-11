@@ -304,8 +304,9 @@ def test_T21e_chay_that_file_bat(tmp_path, may):
     shutil.copytree(GOC_REPO / "vietdub", goc / "vietdub", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(GOC_REPO / "tools", goc / "tools", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(GOC_REPO / "THU_MODEL.bat", goc / "THU_MODEL.bat")
+    shutil.copy(GOC_REPO / "TIM_PYTHON.bat", goc / "TIM_PYTHON.bat")
     env = dict(os.environ, VIETDUB_GROQ_URL=may.goc + "/openai/v1", VIETDUB_GEMINI_URL=may.goc + "/v1beta/openai",
-               VIETDUB_THU_CHO_LOI="0.05")
+               VIETDUB_THU_CHO_LOI="0.05", VIETDUB_PY=sys.executable)   # 11/12: dùng chung môi trường với VietDub
     env.pop("PYTHONPATH", None)
     r = subprocess.run(["cmd", "/c", str(goc / "THU_MODEL.bat")], cwd=str(goc), env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
