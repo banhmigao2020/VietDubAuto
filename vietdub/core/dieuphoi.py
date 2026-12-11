@@ -48,7 +48,8 @@ DUOC_PHEP = {
     "dich_ai": {"cho_ban_dich"},                    # phần 2.5: gửi AI dịch (song song với cách dịch thủ công)
     "dung_ai": {"dang_dich_ai"},
     "don_dep": {"xong"},
-    "an_khoi_ds": {"xong"},                         # 11/12: ẩn video đã xong khỏi danh sách (dọn luôn dữ liệu tạm)
+    "an_khoi_ds": {"xong", "loi_can_xem"},          # 11/12: ẩn khỏi danh sách (dọn luôn dữ liệu tạm); video lỗi
+                                                    # chỉ khi file gốc đã không còn trong Video gốc
     "sua_quet_chu": {"xong"},                       # 10/12: quét lại phút hỏng (logo...), giữ bản dịch + giọng cũ
 }
 
@@ -65,11 +66,14 @@ def cau_hinh_dieu_phoi(cfg: dict) -> dict:
 
 
 LENH_CO_DU_LIEU = {"sua_ban_dich"}
+LOI_MAT_GOC = "Không còn thấy file gốc trong Video gốc"
 LENH_AN = {"sua_ban_dich"}                           # thao tác của màn hình chi tiết, không hiện thành nút trên bảng
 
 
 def nut_duoc_bam(v: dict, ca_an: bool = False) -> list[str]:
     out = [k for k, tt in DUOC_PHEP.items() if v["trang_thai"] in tt and (ca_an or k not in LENH_AN)]
+    if v["trang_thai"] == "loi_can_xem" and not str(v.get("loi") or "").startswith(LOI_MAT_GOC):
+        out = [k for k in out if k != "an_khoi_ds"]
     if v.get("da_don"):
         # đã dọn tạm: chỉ còn làm lại từ đầu
         out = [k for k in out if k not in ("don_dep", "long_tieng_lai", "sua_quet_chu")]
@@ -91,6 +95,7 @@ class BoDieuPhoi(threading.Thread):
         self.kho = kho
         self.goc: Path = cfg["input_dir"]
         self.thu_muc_xong = self.goc / "_da_xu_ly"
+        self._trung_ten: dict[str, tuple[int, int]] = {}   # file trùng tên video đã xong: (dung lượng, số lần đứng yên)
         self.thu_muc_loai_bo = self.goc / "_da_loai_bo"
         self.thu_muc_kich_ban: Path = cfg["script_dir"]
         self.can_dich: Path = cfg.get("can_dich_dir") or (cfg["_root"] / "1. Can dich")
@@ -222,6 +227,8 @@ class BoDieuPhoi(threading.Thread):
                 log.info("Thấy video mới: %s", p.name)
                 continue
             tt = v["trang_thai"]
+            if v.get("an") and tt != "xong":               # video lỗi đã ẩn mà file gốc xuất hiện lại: hiện lại
+                self.kho.cap_nhat(v["id"], an=0)
             if tt == "dang_chep":
                 cu, n = self._kich_thuoc.get(v["id"], (-1, 0))
                 n = n + 1 if size == cu else 0
@@ -235,6 +242,8 @@ class BoDieuPhoi(threading.Thread):
                     self.kho.cap_nhat(v["id"], goc_chua_chuyen=0, ghi_chu="", ten_trong_da_xu_ly=d.name)
                 except OSError:
                     pass
+            elif tt == "xong" and not self._la_video_cu(v, p, size):
+                pass                                       # video MỚI trùng tên: đã đổi tên (hoặc chờ chép xong)
             elif tt in ("xong", "da_loai_bo"):
                 # fen thả lại video đã xong / đã loại bỏ vào Video gốc -> xử lý lại
                 if tt == "da_loai_bo":                 # video đã loại bỏ thì phải làm lại từ đầu
@@ -245,6 +254,8 @@ class BoDieuPhoi(threading.Thread):
                 self._kich_thuoc[v["id"]] = (size, 0)
                 self.kho.cap_nhat(v["id"], trang_thai="dang_chep", vi_tri=None, so_lan_thu=0, loi="",
                                   da_don=0, an=0, ten_trong_loai_bo="", ghi_chu="Video được thả lại — sẽ xử lý lại")
+        for k in [k for k in self._trung_ten if k not in co_mat]:
+            self._trung_ten.pop(k, None)
         for ten, v in theo_ten.items():
             if ten in co_mat:
                 continue
@@ -254,7 +265,51 @@ class BoDieuPhoi(threading.Thread):
             elif v["trang_thai"] in ("cho", "tam_dung", "loi_thu_lai", "cho_ban_dich", "dang_dich_ai"):
                 self._dung_ai(v["id"])
                 self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", vi_tri=None,
-                                  loi="Không còn thấy file gốc trong Video gốc (bị xóa, đổi tên hoặc chuyển đi?)")
+                                  loi=LOI_MAT_GOC + " (bị xóa, đổi tên hoặc chuyển đi?)")
+
+    def _la_video_cu(self, v: dict, p: Path, size: int) -> bool:
+        """File p trùng tên video v đã xong: có đúng là video cũ fen thả lại không?
+        11/12: fen thả một phim MỚI cũng tên 1.mp4 -> VietDub tưởng là phim cũ (11 tiếng), suýt ghi đè thành phẩm.
+        Chờ chép xong (dung lượng đứng yên), rồi so dung lượng với video gốc cũ trong _da_xu_ly (không còn ở đó —
+        vd fen chuyển nó ra — thì so với dung lượng ghi lúc kiểm tra video):
+        - bằng nhau, hoặc không có gì để so -> video cũ, xử lý lại như trước (trả True);
+        - khác -> phim mới: đổi tên thành '<tên> (2).mp4' -> lần quét sau thành video mới, mã VD mới, thành phẩm
+          '<tên> (2)_VI.mp4' không đè thành phẩm cũ (trả False)."""
+        cu, n = self._trung_ten.get(p.name, (None, 0))
+        n = n + 1 if size == cu else 0
+        self._trung_ten[p.name] = (size, n)
+        if n < int(self.dp["so_lan_on_dinh"]):
+            return False                                   # còn đang chép: chờ
+        goc_cu = self.thu_muc_xong / (v.get("ten_trong_da_xu_ly") or v["ten_file"])
+        try:
+            cu = goc_cu.stat().st_size if goc_cu.exists() else None
+        except OSError:
+            cu = None
+        if cu is None:
+            cu = (self._doc_json(self._thu_muc_cua(v) / "kiem_tra.json") or {}).get("dung_luong")
+        if cu is None or int(cu) == size:
+            self._trung_ten.pop(p.name, None)
+            return True
+        ten_moi = self._ten_khong_trung(p)
+        try:
+            fileops.chuyen_toi(p, p.with_name(ten_moi), self._lan_thu_file, self._cho_thu_file)
+        except OSError as e:
+            log.warning("Video mới trùng tên '%s': chưa đổi tên được (%s) — thử lại lần quét sau", p.name, e)
+            return False
+        self._trung_ten.pop(p.name, None)
+        log.info("Video mới trùng tên video đã xong '%s' (khác file) -> đổi tên thành '%s', xử lý như video mới",
+                 p.name, ten_moi)
+        return False
+
+    def _ten_khong_trung(self, p: Path) -> str:
+        da_co = {v["ten_file"] for v in self.kho.tat_ca_ghi()}
+        k = 2
+        while True:
+            ten = f"{p.stem} ({k}){p.suffix}"
+            if (ten not in da_co and not (self.goc / ten).exists() and not (self.thu_muc_xong / ten).exists()
+                    and not (self.ra / f"{p.stem} ({k})_VI.mp4").exists()):
+                return ten
+            k += 1
 
     # ================= thử lại khi lỗi =================
     def _den_gio_thu_lai(self, now: float) -> None:
@@ -299,7 +354,7 @@ class BoDieuPhoi(threading.Thread):
         src = self.goc / v["ten_file"]
         if not src.exists():
             self.kho.cap_nhat(v["id"], trang_thai="loi_can_xem", vi_tri=None,
-                              loi="Không còn thấy file gốc trong Video gốc (bị xóa, đổi tên hoặc chuyển đi?)")
+                              loi=LOI_MAT_GOC + " (bị xóa, đổi tên hoặc chuyển đi?)")
             return
         thu_muc.mkdir(parents=True, exist_ok=True)
         (thu_muc / "ket_qua.json").unlink(missing_ok=True)
@@ -810,7 +865,10 @@ class BoDieuPhoi(threading.Thread):
 
     def _lenh_an_khoi_ds(self, v: dict):
         """Ẩn video đã xong khỏi danh sách + dọn dữ liệu tạm. Không đụng video thành phẩm, video gốc trong _da_xu_ly.
-        Dòng vẫn giữ trong csdl (mã VD không dùng lại); thả lại video vào Video gốc thì hiện lại."""
+        Dòng vẫn giữ trong csdl (mã VD không dùng lại); thả lại video vào Video gốc thì hiện lại.
+        Video lỗi: chỉ khi file gốc đã không còn trong Video gốc (vd fen đổi tên phim mới trùng tên)."""
+        if v["trang_thai"] == "loi_can_xem" and (self.goc / v["ten_file"]).exists():
+            raise LoiThaoTac("File gốc vẫn còn trong Video gốc — dùng 'Loại bỏ' thay vì ẩn.", 409)
         if not v["da_don"]:
             self._xoa_tam_hoac_bao(v, "ẩn khỏi danh sách")
         self.kho.cap_nhat(v["id"], da_don=1, an=1)

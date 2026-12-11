@@ -173,3 +173,61 @@ def test_H06_do_giong_tren_trang_cai_dat(tao_mt):
     hc = json.loads(_get(mt, "/api/cai_dat")[1])["hieu_chuan"]
     assert hc and hc["tieng_moi_giay"] == d["ket_qua"]["tieng_moi_giay"]
     assert giong.with_suffix(".toc_do.json").exists()
+
+
+def test_H08_phim_moi_trung_ten_phim_da_xong(tao_mt):
+    """Fen gặp 11/12: thả phim MỚI cũng tên 1.mp4 -> VietDub tưởng là phim cũ 11 tiếng thả lại, suýt ghi đè thành
+    phẩm. Nay: khác file -> đổi tên '<tên> (2).mp4', xử lý như video mới; đúng file cũ -> xử lý lại như trước.
+    Video lỗi vì mất file gốc thì ẩn được; file gốc xuất hiện lại thì hiện lại."""
+    mt, ten, v = _xong(tao_mt)
+    p = Path(ten)
+    goc_cu = mt.vgoc / "_da_xu_ly" / ten
+    tp = mt.ra / "Tập 01 – Phim thử_VI.mp4"
+    tp_luc = tp.stat().st_mtime
+    # 1) phim mới, cùng tên, khác file
+    (mt.vgoc / ten).write_bytes(goc_cu.read_bytes() + b"\0" * 4096)
+    ten2 = f"{p.stem} (2){p.suffix}"
+    mt.cho(lambda: mt.v(ten2) is not None, 30, "phim mới trùng tên phải thành video mới '(2)'")
+    assert mt.v(ten2)["ma_phim"] != v["ma_phim"]
+    assert mt.tt(ten) == "xong" and not (mt.vgoc / ten).exists()
+    assert tp.exists() and tp.stat().st_mtime == tp_luc, "thành phẩm cũ không được đụng"
+    # 2) đúng file cũ thả lại -> xử lý lại như trước
+    shutil.copy(goc_cu, mt.vgoc / ten)
+    mt.cho(lambda: "thả lại" in (mt.v(ten) or {}).get("ghi_chu", ""), 30, "file cũ thả lại phải xử lý lại")
+    assert mt.v(f"{p.stem} (3){p.suffix}") is None
+    # 3) xóa file gốc khi đang chờ -> lỗi mất file gốc -> ẩn được
+    mt.bam(ten2, "loai_bo")                                  # bỏ video mới để video cũ không phải chờ lâu
+    mt.cho(lambda: mt.tt(ten) in ("cho", "dang_xu_ly"), 30, "file cũ thả lại phải vào hàng chờ")
+    if mt.tt(ten) == "dang_xu_ly":
+        assert mt.bam(ten, "tam_dung", "dang_xu_ly")[0] == 200
+        mt.cho(lambda: mt.tt(ten) == "tam_dung", 30, "tạm dừng")
+    (mt.vgoc / ten).unlink()
+    mt.cho(lambda: mt.tt(ten) == "loi_can_xem", 30, "mất file gốc phải báo lỗi")
+    assert "an_khoi_ds" in [n["ma"] for n in mt.v(ten)["nut"]]
+    assert mt.bam(ten, "an_khoi_ds", "loi_can_xem")[0] == 200
+    assert mt.v(ten) is None
+    # file gốc xuất hiện lại -> hiện lại
+    shutil.copy(goc_cu, mt.vgoc / ten)
+    mt.cho(lambda: mt.v(ten) is not None, 30, "video lỗi đã ẩn phải hiện lại khi file gốc quay lại")
+    assert tp.stat().st_mtime == tp_luc
+
+
+def test_H09_video_loi_khac_khong_an_duoc():
+    from vietdub.core.dieuphoi import LOI_MAT_GOC, nut_duoc_bam
+    v = {"trang_thai": "loi_can_xem", "loi": "Đã tự thử lại 3 lần vẫn lỗi", "da_don": 0}
+    assert "an_khoi_ds" not in nut_duoc_bam(v)
+    assert "an_khoi_ds" in nut_duoc_bam({**v, "loi": LOI_MAT_GOC + " (bị xóa...)"})
+
+
+def test_H10_phim_moi_trung_ten_khi_goc_cu_da_bi_chuyen_di(tao_mt):
+    """Video gốc cũ không còn trong _da_xu_ly (fen chuyển đi): so với dung lượng ghi lúc kiểm tra video."""
+    mt, ten, v = _xong(tao_mt)
+    p = Path(ten)
+    goc_cu = mt.vgoc / "_da_xu_ly" / ten
+    cat = mt.goc / "cat_rieng.mp4"
+    goc_cu.replace(cat)
+    assert json.loads((mt.thu_muc_cua(ten) / "kiem_tra.json").read_text(encoding="utf-8"))["dung_luong"] > 0
+    (mt.vgoc / ten).write_bytes(cat.read_bytes() + b"\0" * 4096)
+    ten2 = f"{p.stem} (2){p.suffix}"
+    mt.cho(lambda: mt.v(ten2) is not None, 30, "phim mới trùng tên phải thành video mới '(2)'")
+    assert mt.tt(ten) == "xong"
