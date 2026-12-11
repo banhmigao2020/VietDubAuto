@@ -2,12 +2,14 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 echo === Thu chon model Groq (VietDubAuto) ===
-if not exist .venv\Scripts\python.exe (
-  echo Lan dau chay: tao moi truong Python rieng cho thu muc nay...
-  python -m venv .venv || (echo Khong tao duoc moi truong Python. Kiem tra Python da cai chua. & pause & exit /b 1)
+rem Dung chung moi truong Python voi VietDub - KHONG tu tao .venv moi nua (truoc day tao .venv trong, lam
+rem CHAY_VIETDUB.bat chon nham va bao "No module named 'flask'").
+call "%~dp0TIM_PYTHON.bat"
+if not defined PY (
+  echo Chua co moi truong Python. Chay CAI_DAT.bat truoc.
+  pause
+  exit /b 1
 )
-call .venv\Scripts\activate.bat
-python -c "import yaml, openpyxl" 2>nul || pip install -q pyyaml openpyxl || (echo Cai thu vien bi loi, xem thong bao phia tren. & pause & exit /b 1)
-python -m tools.thu_model %*
+"%PY%" -m tools.thu_model %*
 echo.
 pause

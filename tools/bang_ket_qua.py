@@ -128,6 +128,8 @@ MO_TA = {
     "Q07": "Tìm phút quét hỏng, cất dữ liệu cũ (không xóa), giữ ID câu cũ",
     "Q08": "Nút Sửa chỗ quét sai chạy thật: quét lại phút hỏng, giữ bản dịch + giọng cũ",
     "Q09": "Sau Sửa chỗ quét sai: file dịch cũ còn dòng logo đã bỏ -> không báo lỗi, lồng tiếng luôn",
+    "T01": "Chọn môi trường Python: bỏ qua môi trường trống / thiếu thư viện (lỗi No module named flask)",
+    "T02": "Các file chạy dùng chung TIM_PYTHON.bat, không tự tạo môi trường mới",
     "P1": "File đang chép thì chưa xử lý",
     "P2": "Bấm nút khi trạng thái đã đổi: không làm gì",
     "P3": "Nút Thử ngay",
