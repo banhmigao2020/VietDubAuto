@@ -87,6 +87,7 @@ MO_TA = {
     "H04": "Ước thời gian còn lại theo số đo trên máy",
     "H05": "Chi tiết các bước + nhật ký video; dọn tạm mọi video đã xong",
     "H06": "Nút Đo lại giọng chạy nền, hiện kết quả trên Cài đặt",
+    "H07": "Ẩn video đã xong khỏi danh sách (từng video / tất cả), không đụng thành phẩm; thả lại thì hiện lại",
     "A01": "AI dịch đủ câu, ghi file, tính tiền; dịch lại không tốn tiền lô cũ",
     "A02": "AI sót câu thì gửi lại riêng câu sót; câu quá dài được AI tầng 2 sửa",
     "A03": "AI chính lỗi key / hết tiền thì chuyển AI dự phòng; không lộ key",

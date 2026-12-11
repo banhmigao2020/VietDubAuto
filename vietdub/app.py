@@ -35,6 +35,7 @@ NHAN_NUT = {
     "don_dep": "🗑 Dọn dữ liệu tạm", "long_tieng_lai": "🎙 Lồng tiếng lại",
     "chay_tiep": "▶ Chạy tiếp", "dich_ai": "🤖 Dịch bằng AI", "dung_ai": "✋ Dừng AI, tui tự dịch",
     "sua_quet_chu": "🔧 Sửa chỗ quét sai",
+    "an_khoi_ds": "🗂 Ẩn khỏi danh sách",
 }
 
 
@@ -71,7 +72,9 @@ def tao_app(cfg: dict, kho: Kho, bo: BoDieuPhoi) -> Flask:
                      key=lambda v: (v["vi_tri"] if v["vi_tri"] is not None else 0, v["id"]))
         thu_tu = {v["id"]: i for i, v in enumerate(cho, start=1)}
         return jsonify({"phien_ban": PHIEN_BAN, "che_do": cau_hinh_dieu_phoi(cfg)["che_do"],
-                        "danh_sach": [_mo_ta(v, thu_tu.get(v["id"]), so_lan_toi_da) for v in rows]})
+                        "danh_sach": [_mo_ta(v, thu_tu.get(v["id"]), so_lan_toi_da) for v in rows
+                                      if not v.get("an")],
+                        "so_an": sum(1 for v in rows if v.get("an"))})
 
     @app.get("/api/ban_dich")
     def ban_dich():
