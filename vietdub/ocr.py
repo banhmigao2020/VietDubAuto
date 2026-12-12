@@ -94,13 +94,24 @@ class OcrEngine:
             return None
 
 
+def _loc_cat_vung(W: int, H: int, cx: int, cy: int, cw: int, ch: int) -> str:
+    """Bộ lọc cắt vùng phụ đề, tính theo TỈ LỆ khung hình thật rồi đưa về đúng cw x ch.
+    12/12: phim ghép nhiều tập có thể đổi cỡ hình giữa chừng (HongVu_31-43: đầu file ghi 1280x720, từ phút 28 các
+    tập là 1920x1080). Cắt theo số điểm ảnh cố định thì từ chỗ đổi cỡ cắt nhầm giữa màn hình -> 22 phút không
+    đọc được phụ đề nào. ffmpeg dựng lại bộ lọc khi cỡ hình đổi, nên iw/ih luôn là cỡ khung đang đọc."""
+    return (f"crop=w=iw*{cw}/{W}:h=ih*{ch}/{H}:x=iw*{cx}/{W}:y=ih*{cy}/{H},"
+            f"scale={cw}:{ch}:flags=bilinear")
+
+
 def _read_frames(ffmpeg: str, src: Path, fps: float, cx: int, cy: int, cw: int, ch: int,
-                 bat_dau: float = 0.0, do_dai: float | None = None):
-    """Đọc khung đã cắt vùng phụ đề. bat_dau/do_dai: chỉ đọc một đoạn phim (giây) — để lưu tiến độ theo đoạn."""
+                 bat_dau: float = 0.0, do_dai: float | None = None, W: int | None = None, H: int | None = None):
+    """Đọc khung đã cắt vùng phụ đề. bat_dau/do_dai: chỉ đọc một đoạn phim (giây) — để lưu tiến độ theo đoạn.
+    W, H: cỡ hình ghi trong file (để cắt theo tỉ lệ, xem _loc_cat_vung); không có thì cắt theo điểm ảnh như cũ."""
     vung = (["-ss", f"{bat_dau:.3f}"] if bat_dau > 0 else [])
     dai = (["-t", f"{do_dai:.3f}"] if do_dai is not None else [])
+    cat = _loc_cat_vung(W, H, cx, cy, cw, ch) if W and H else f"crop={cw}:{ch}:{cx}:{cy}"
     cmd = [ffmpeg, "-v", "error", "-nostdin", *vung, "-i", str(src), *dai,
-           "-vf", f"fps={fps},crop={cw}:{ch}:{cx}:{cy}", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
+           "-vf", f"fps={fps},{cat}", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             creationflags=_NO_WINDOW)
     size = cw * ch * 3
@@ -370,7 +381,7 @@ def scan_hardsubs(src: Path, info: dict, cfg: dict, progress: Callable[[int], No
     log_p = make_progress_logger(log, "Quét chữ", "khung")
 
     n_khung = 0
-    for i, frame in _read_frames(cfg["ffmpeg"]["ffmpeg"], src, fps, cx, cy, cw, ch, bat_dau, do_dai):
+    for i, frame in _read_frames(cfg["ffmpeg"]["ffmpeg"], src, fps, cx, cy, cw, ch, bat_dau, do_dai, W, H):
         t = bat_dau + i / fps
         n_khung += 1
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
