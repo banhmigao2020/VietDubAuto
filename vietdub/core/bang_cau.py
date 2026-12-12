@@ -82,6 +82,47 @@ def loc_logo(ocr: list, cfg: dict, tk: dict) -> list:
     return con
 
 
+_DAU_NGAT = re.compile(r"[，。！？；、,.!?;…]")
+NGHE_TOI_DA_GIAY = 5.0
+NGHE_TOI_DA_CHU = 20
+
+
+def chia_cau_nghe(a: AsrSeg, giay: float = NGHE_TOI_DA_GIAY, chu: int = NGHE_TOI_DA_CHU) -> list[AsrSeg]:
+    """Câu chỉ nghe được (không có chữ trên hình) mà dài quá -> cắt thành câu ngắn ≤ `giay` giây / ≤ `chu` chữ.
+    12/12: HongVu_31-43 có câu nghe tiếng dài 20–50 giây (130 chữ, nhiều người nói) -> phụ đề Việt dồn thành
+    một cục 5 dòng. Cắt ưu tiên ở dấu câu gần điểm chia đều nhất; không có dấu thì chia đều theo số chữ.
+    Thời gian chia theo tỉ lệ số chữ (máy nghe không cho mốc từng chữ đáng tin)."""
+    text = a.text.strip()
+    n_han = len(_HAN.findall(text))
+    dai = a.end - a.start
+    so = max(math.ceil(dai / (giay * 0.9) - 1e-9), math.ceil(n_han / chu - 1e-9), 1)   # 0,9: chừa lệch do làm tròn
+    if so <= 1 or len(text) < 4:
+        return [a]
+    so = min(so, max(1, len(text) // 2))
+    cat = [0]
+    for k in range(1, so):
+        dich = round(len(text) * k / so)
+        tot = dich
+        for d in range(0, max(2, len(text) // (so * 3)) + 1):       # tìm dấu câu gần điểm chia
+            for vt in (dich + d, dich - d):
+                if cat[-1] + 2 <= vt <= len(text) - 2 and _DAU_NGAT.match(text[vt - 1]):
+                    tot = vt
+                    break
+            else:
+                continue
+            break
+        if tot > cat[-1] + 1:
+            cat.append(tot)
+    cat.append(len(text))
+    out = []
+    for u, v in zip(cat, cat[1:]):
+        manh = text[u:v].strip(" ，,、")
+        if not manh:
+            continue
+        out.append(AsrSeg(a.start + dai * u / len(text), a.start + dai * v / len(text), manh))
+    return out or [a]
+
+
 def gop_cau(ocr: list[OcrSeg], asr: list[AsrSeg], cfg: dict, thong_ke: dict | None = None) -> list[Line]:
     tk = thong_ke if thong_ke is not None else {}
     ocr = sorted(ocr, key=lambda s: (s.start, s.end))
@@ -134,10 +175,14 @@ def gop_cau(ocr: list[OcrSeg], asr: list[AsrSeg], cfg: dict, thong_ke: dict | No
         if trung:
             tk["bo_nghe_trung"] = tk.get("bo_nghe_trung", 0) + 1
             continue
-        lines.append(Line(id="", scene="", start=a.start, end=a.end, zh=a.text, vi="", speak_start=a.start,
-                          speak_end=a.end, bbox=None, src="asr", cover=False,
-                          note="Chỉ nghe được (không có chữ trên hình) — lời Trung có thể sai"))
-        them += 1
+        manh = chia_cau_nghe(a)
+        if len(manh) > 1:
+            tk["chia_cau_nghe_dai"] = tk.get("chia_cau_nghe_dai", 0) + 1
+        for m in manh:
+            lines.append(Line(id="", scene="", start=m.start, end=m.end, zh=m.text, vi="", speak_start=m.start,
+                              speak_end=m.end, bbox=None, src="asr", cover=False,
+                              note="Chỉ nghe được (không có chữ trên hình) — lời Trung có thể sai"))
+            them += 1
     tk["them_chi_nghe"] = them
 
     # 4) sắp xếp, cắt mốc chồng nhau ở điểm giữa, đánh số lại
