@@ -33,8 +33,12 @@ MAC_DINH_GIAY_MOI_PHUT = {"kiem_tra": 0.1, "quet_chu": 30, "nghe_tieng": 10, "go
 # Các mục cài đặt được chỉnh trên giao diện: (khóa, nhãn, kiểu, nhỏ nhất, lớn nhất, bước, giải thích)
 CAI_DAT = [
     ("xep_giong.tang_toc_toi_da", "Tốc độ đọc nhanh tối đa", "so", 1.0, 2.0, 0.05,
-     "Câu dài hơn chỗ trống được đọc nhanh tới mức này; vẫn tràn thì cắt đuôi + ghi CẦN SỬA. Đã chốt: 1,35"),
-    ("xep_giong.khoang_cach", "Khoảng nghỉ tối thiểu giữa 2 câu (giây)", "so", 0.05, 0.5, 0.05, ""),
+     "Câu dài hơn chỗ trống được đọc nhanh tới mức này; vẫn tràn thì lấn khoảng nghỉ, rồi AI rút gọn, cuối cùng mới "
+     "cắt đuôi. Đã chốt: 1,5"),
+    ("xep_giong.khoang_cach", "Khoảng nghỉ thường giữa 2 câu (giây)", "so", 0.05, 0.5, 0.05,
+     "Câu đã đọc nhanh tối đa mà vẫn tràn được lấn vào khoảng nghỉ này, chừa ít nhất 0,03 giây"),
+    ("xep_giong.rut_gon_ai", "AI rút gọn câu bị tràn (thay vì cắt đuôi)", "bat_tat", None, None, None,
+     "Cần đã cài AI dịch. Mỗi phim thường chỉ vài câu, gần như không tốn tiền"),
     ("dub.duck_db", "Hạ tiếng gốc khi có thoại (dB)", "so", -40, 0, 1, "Số càng âm, tiếng Trung gốc càng nhỏ"),
     ("subtitle.hop_cao_them", "Hộp đen cao hơn chữ Trung (tỉ lệ)", "so", 0.0, 0.6, 0.02,
      "0,10 = cao hơn chữ Trung 10%. Chữ Việt tự co theo hộp"),

@@ -55,9 +55,9 @@ def test_X04_tang_toc_khi_muon_khong_du():
 
 def test_X05_tran_qua_thi_cat_duoi_va_can_sua():
     a, b = xep_lich([_c(1, 10, 11, 10.0, 11.0), _c(2, 11.2, 12, 11.2, 12.0)], {"1": 3.0, "2": 0.5}, 60, CFG)
-    assert a.toc_do == 1.35 and a.cat > 0 and a.can_sua
-    assert a.ly_do[0].startswith("CẦN SỬA")
-    assert a.ket_thuc + 0.15 <= b.bat_dau + 1e-9                      # KHÔNG chồng câu sau
+    assert a.toc_do == 1.5 and a.cat > 0 and a.can_sua                # 13/12: tối đa x1.5
+    assert any(l.startswith("CẦN SỬA") for l in a.ly_do) and any("lấn khoảng nghỉ" in l for l in a.ly_do)
+    assert abs(a.ket_thuc + 0.03 - b.bat_dau) < 1e-9                  # lấn khoảng nghỉ, chừa đúng 0,03 giây
 
 
 # ============================== X06: không bao giờ chồng (thử ngẫu nhiên) ==============================
@@ -74,7 +74,7 @@ def test_X06_ngau_nhien_khong_bao_gio_chong():
         vt = xep_lich(cau, do_dai, t + 10, CFG)
         assert kiem_tra_chong(vt, CFG) == []
         for v in vt:
-            assert 1.0 <= v.toc_do <= 1.35 + 1e-9 and v.bat_dau >= 0 and v.muon_truoc <= 0.2 + 1e-9
+            assert 1.0 <= v.toc_do <= 1.5 + 1e-9 and v.bat_dau >= 0 and v.muon_truoc <= 0.2 + 1e-9
 
 
 # ============================== X07: dựng rãnh giọng thật ==============================
@@ -95,7 +95,7 @@ def test_X07_dung_ranh_cat_lang_cat_duoi_giam_dan(tmp_path):
         clip[cid] = (f, a, b)
     assert abs((clip["1"][2] - clip["1"][1]) - 3.1) < 0.05            # 3 giây + 0,05 chừa mỗi đầu
     do_dai = {k: v[2] - v[1] for k, v in clip.items()}
-    vt = xep_lich([_c(1, 1.0, 2.5, 1.0, 2.5), _c(2, 3.0, 4.0, 3.0, 4.0)], do_dai, 6.0, CFG)
+    vt = xep_lich([_c(1, 1.0, 2.5, 1.0, 2.5), _c(2, 2.8, 3.8, 2.8, 3.8)], do_dai, 6.0, CFG)
     a, b = vt
     assert a.can_sua and a.cat > 0
     kq = dung_ranh(vt, clip, 6.0, "ffmpeg", tmp_path / "giong.wav", CFG)
@@ -103,11 +103,24 @@ def test_X07_dung_ranh_cat_lang_cat_duoi_giam_dan(tmp_path):
     with wave.open(str(tmp_path / "giong.wav")) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32767
     i_het = int(a.ket_thuc * SR)
-    giua = x[i_het + int(0.02 * SR): int(b.bat_dau * SR) - int(0.02 * SR)]
+    giua = x[i_het + int(0.005 * SR): int(b.bat_dau * SR) - int(0.005 * SR)]
     assert giua.size > 0 and np.abs(giua).max() < 1e-3, "khoảng giữa hai câu phải im lặng"
     cuoi = x[i_het - int(0.15 * SR): i_het]
     dau, sau = np.abs(cuoi[: cuoi.size // 4]).max(), np.abs(cuoi[-cuoi.size // 4:]).max()
     assert sau < 0.5 * dau, "đuôi bị cắt phải giảm dần âm lượng"
+
+
+def test_X05b_lan_khoang_nghi_thay_vi_cat():
+    """13/12: tràn ít (≤ 0,12 giây ở x1.5) -> lấn khoảng nghỉ, KHÔNG cắt; câu sau không bị đẩy lùi."""
+    # cửa sổ câu 1: 9,8 -> 11,05 = 1,25 giây; giọng 1,95 giây: x1.5 = 1,30 giây -> tràn 0,05 giây
+    a, b = xep_lich([_c(1, 10, 11, 10.0, 11.0), _c(2, 11.2, 12, 11.2, 12.0)], {"1": 1.95, "2": 0.5}, 60, CFG)
+    assert a.cat == 0.0 and not a.can_sua and a.toc_do == 1.5
+    assert any("lấn khoảng nghỉ" in l for l in a.ly_do)
+    assert b.bat_dau == 11.2 and a.ket_thuc + 0.03 <= b.bat_dau + 1e-9
+    assert kiem_tra_chong([a, b], CFG) == []
+    # câu cuối phim không có câu sau: không lấn, như cũ
+    c, = xep_lich([_c(1, 10, 11, 10.0, 11.0)], {"1": 3.0}, 11.0, CFG)
+    assert c.cat > 0 and not any("lấn" in l for l in c.ly_do)
 
 
 def test_X08_kiem_tra_chong_bat_duoc_loi():

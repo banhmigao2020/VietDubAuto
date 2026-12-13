@@ -80,31 +80,11 @@ class Luot2(Luot1):
         thu_muc.mkdir(exist_ok=True)
         ket_qua, loi = {}, []
         for k, c in enumerate(cau):
-            doc, _ = chuan_hoa_loi_doc(c["vi"], c.get("zh", ""))
-            if not doc.strip():
-                continue
-            h = hashlib.sha1(f"{may.name}|{getattr(may, 'voice_id', '')}|{doc}".encode("utf-8")).hexdigest()[:16]
-            f = thu_muc / f"{h}.wav"
-            if not (f.exists() and f.stat().st_size > 500):
-                tam = thu_muc / f"{h}.dang_ghi.wav"
-                for lan in range(2):
-                    try:
-                        may.synth(doc, tam)
-                        if tam.exists() and tam.stat().st_size > 500:
-                            tam.replace(f)
-                            break
-                    except MemoryError:
-                        raise tam_thoi("tao_giong", "Máy hết bộ nhớ (RAM) khi tạo giọng.")
-                    except Exception as e:
-                        if lan == 1:
-                            loi.append(f"câu {c['id']}: {str(e)[:120]}")
-            if not f.exists():
-                continue
-            a, b = doan_co_tieng(doc_am(str(self.cfg["ffmpeg"]["ffmpeg"]), f), self.cfg)
-            if b - a < 0.05:
-                loi.append(f"câu {c['id']}: giọng tạo ra không có tiếng")
-                continue
-            ket_qua[str(c["id"])] = {"file": f.name, "tu": a, "den": b, "doc": doc}
+            tt, l = self._tao_mot_giong(may, c, thu_muc)
+            if l:
+                loi.append(l)
+            if tt:
+                ket_qua[str(c["id"])] = tt
             self._tien_do("tao_giong", int((k + 1) / max(1, len(cau)) * 100))
         if cau and len(loi) > max(3, 0.2 * len(cau)):
             raise tam_thoi("tao_giong", f"Tạo giọng lỗi {len(loi)}/{len(cau)} câu (vd: {loi[0]}).",
@@ -112,6 +92,122 @@ class Luot2(Luot1):
         self._ghi("giong.json", ket_qua)
         self._ghi("giong_loi.json", loi)
         return f"{len(ket_qua)}/{len(cau)} câu" + (f"; {len(loi)} câu lỗi (sẽ thiếu tiếng)" if loi else "")
+
+    def _log(self, s: str) -> None:
+        self.in_ra(f"    {s}")
+
+    def _tao_mot_giong(self, may, c: dict, thu_muc: Path) -> tuple[dict | None, str]:
+        """Tạo (hoặc lấy từ đệm) giọng của một câu. Trả ({file, tu, den, doc} | None, lỗi)."""
+        from .bang_cau import chuan_hoa_loi_doc
+        from .xep_giong import doan_co_tieng, doc_am
+        doc, _ = chuan_hoa_loi_doc(c["vi"], c.get("zh", ""))
+        if not doc.strip():
+            return None, ""
+        h = hashlib.sha1(f"{may.name}|{getattr(may, 'voice_id', '')}|{doc}".encode("utf-8")).hexdigest()[:16]
+        f = thu_muc / f"{h}.wav"
+        loi = ""
+        if not (f.exists() and f.stat().st_size > 500):
+            tam = thu_muc / f"{h}.dang_ghi.wav"
+            for lan in range(2):
+                try:
+                    may.synth(doc, tam)
+                    if tam.exists() and tam.stat().st_size > 500:
+                        tam.replace(f)
+                        break
+                except MemoryError:
+                    raise tam_thoi("tao_giong", "Máy hết bộ nhớ (RAM) khi tạo giọng.")
+                except Exception as e:
+                    if lan == 1:
+                        loi = f"câu {c['id']}: {str(e)[:120]}"
+        if not f.exists():
+            return None, loi
+        a, b = doan_co_tieng(doc_am(str(self.cfg["ffmpeg"]["ffmpeg"]), f), self.cfg)
+        if b - a < 0.05:
+            return None, f"câu {c['id']}: giọng tạo ra không có tiếng"
+        return {"file": f.name, "tu": a, "den": b, "doc": doc}, ""
+
+    def _rut_gon_cau_tran(self, lich: list, cau: dict, giong: dict, do_dai: dict, tong: float) -> tuple[list, str]:
+        """13/12: câu vẫn bị cắt đuôi (đã đọc nhanh tối đa + lấn khoảng nghỉ) -> AI rút gọn, tạo lại giọng câu đó,
+        xếp lịch lại. Chưa cài AI dịch / AI lỗi / tắt (xep_giong.rut_gon_ai) -> giữ lịch cũ (cắt đuôi)."""
+        from .bang_cau import dem_so_tieng
+        from .xep_giong import cau_hinh, xep_lich
+        k = cau_hinh(self.cfg)
+        tran = [v for v in lich if v.cat > 0.02 and v.dai > 0 and v.id in cau]
+        if not tran or not k.get("rut_gon_ai", True):
+            return lich, ""
+        from .dich_ai import _HAN, chon_ai
+        rg = self._doc(self.thu_muc / "rut_gon.json", {})
+        vmax = float(k["tang_toc_toi_da"])
+        thu_tu = sorted(cau.values(), key=lambda c: c["start"])
+        vi_tri = {str(c["id"]): i for i, c in enumerate(thu_tu)}
+        moi: dict[str, str] = {}
+        hoi: list[dict] = []
+        for v in tran:
+            c, cu = cau[v.id], cau[v.id]["vi"]
+            truoc = rg.get(v.id) or {}
+            if truoc.get("moi") == cu:
+                continue                                  # đã rút gọn rồi mà vẫn tràn: thôi, không hỏi lại
+            if truoc.get("cu") == cu and truoc.get("moi"):
+                moi[v.id] = truoc["moi"]                  # bản dịch cũ quay lại: dùng lại câu đã rút gọn
+                continue
+            n = dem_so_tieng(cu)
+            toi_da = min(n - 1, max(1, int(n * v.dai / (v.dai_goc / vmax) * 0.9)))
+            if n < 2 or toi_da < 1:
+                continue
+            i = vi_tri.get(v.id, 0)
+            hoi.append({"id": v.id, "zh": c.get("zh", ""), "vi": cu, "so_tieng_toi_da": toi_da,
+                        "truoc": thu_tu[i - 1]["vi"] if i > 0 else "",
+                        "sau": thu_tu[i + 1]["vi"] if i + 1 < len(thu_tu) else ""})
+        if hoi:
+            if chon_ai(self.cfg)["loi"]:
+                return lich, f"; {len(tran)} câu cắt đuôi (cài AI dịch thì VietDub tự rút gọn các câu này)"
+            from .rut_gon import rut_gon_ai
+            ho_so = self._doc(self.thu_muc / "dich_ai" / "ho_so.json", {})
+            try:
+                tra = rut_gon_ai(self.cfg, hoi, ho_so, self._log)
+            except Exception as e:                        # AI lỗi: không làm hỏng bước này, giữ lịch cũ
+                self._log(f"Rút gọn câu tràn bằng AI lỗi: {str(e)[:200]}")
+                tra = {}
+            for x in hoi:
+                m = tra.get(x["id"], "")
+                if m and not _HAN.search(m) and dem_so_tieng(m) <= x["so_tieng_toi_da"] + 1 \
+                        and dem_so_tieng(m) < dem_so_tieng(x["vi"]):
+                    moi[x["id"]] = m
+        if not moi:
+            return lich, ""
+        from ..tts import make_engine
+        try:
+            may = make_engine(self.cfg)
+        except Exception as e:
+            self._log(f"Rút gọn câu tràn: không mở được bộ tạo giọng ({str(e)[:120]})")
+            return lich, ""
+        if may is None:
+            return lich, ""
+        bd = self._doc(self.thu_muc / "ban_dich.json", {})
+        doi = 0
+        for cid, m in moi.items():
+            cu = cau[cid]["vi"]
+            tt, _ = self._tao_mot_giong(may, {**cau[cid], "vi": m}, self.thu_muc / "giong")
+            if not tt:
+                continue
+            giong[cid], do_dai[cid] = tt, tt["den"] - tt["tu"]
+            cau[cid] = {**cau[cid], "vi": m}
+            dong = (bd.get("cau") or {}).get(cid)
+            if isinstance(dong, dict):
+                dong.setdefault("vi_truoc_rut_gon", cu)
+                dong["vi"] = m
+            rg[cid] = {"cu": rg.get(cid, {}).get("cu") or cu, "moi": m}
+            doi += 1
+        if not doi:
+            return lich, ""
+        if bd:
+            self._ghi("ban_dich.json", bd)                # phụ đề hiện đúng câu đã rút gọn
+        self._ghi("giong.json", giong)
+        self._ghi("rut_gon.json", rg)
+        lich = xep_lich([cau[k] for k in giong if k in cau and not cau[k].get("bo")], do_dai, tong, self.cfg)
+        con = sum(1 for v in lich if v.cat > 0.02)
+        self._log(f"Rút gọn câu tràn bằng AI: {doi} câu; còn {con} câu cắt đuôi")
+        return lich, f"; AI rút gọn {doi} câu dài (còn {con} câu cắt đuôi)"
 
     # ---------------- 2. xếp lịch + dựng rãnh giọng ----------------
     def xep_giong(self) -> str:
@@ -125,6 +221,7 @@ class Luot2(Luot1):
         do_dai = {k: v["den"] - v["tu"] for k, v in giong.items()}
         # câu bỏ ([BỎ] / "Bỏ") không xếp giọng — kể cả khi đã có giọng tạo từ bản dịch cũ
         lich = xep_lich([cau[k] for k in giong if k in cau and not cau[k].get("bo")], do_dai, tong, self.cfg)
+        lich, rut_gon = self._rut_gon_cau_tran(lich, cau, giong, do_dai, tong)
         chong = kiem_tra_chong(lich, self.cfg)
         if chong:                                          # không bao giờ được xảy ra — mục 10.2 bước 6
             raise can_xem("xep_giong", f"Lịch giọng có chỗ chồng tiếng: {chong[:3]}", "Gửi tui file nhat_ky.txt.")
@@ -136,7 +233,8 @@ class Luot2(Luot1):
         luu_lich(lich, self.thu_muc / "lich.json")
         n_sua = bao_cao_can_sua(lich, cau, self.thu_muc / "can_sua.xlsx")
         nhanh = sum(1 for v in lich if v.toc_do > 1.0)
-        return f"{kq['so_cau']} câu, 0 chỗ chồng tiếng; {nhanh} câu đọc nhanh hơn, {n_sua} câu CẦN SỬA (cắt đuôi)"
+        return (f"{kq['so_cau']} câu, 0 chỗ chồng tiếng; {nhanh} câu đọc nhanh hơn, {n_sua} câu CẦN SỬA (cắt đuôi)"
+                + rut_gon)
 
     # ---------------- 3. trộn âm ----------------
     def tron_am(self) -> str:
