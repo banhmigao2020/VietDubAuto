@@ -91,6 +91,10 @@ class AIGia:
         hv = key.split("-")[0]
         if "Chưa dịch câu nào" in he_thong:
             loai, ids = "ho_so", []
+        elif "CẦN RÚT GỌN:" in nguoi:                      # 13/12: rút gọn câu bị cắt đuôi
+            loai = "rut_gon"
+            muc = json.loads(nguoi.split("CẦN RÚT GỌN:", 1)[1])
+            ids = [str(x["id"]) for x in muc]
         elif "CẦN SỬA:" in nguoi:
             loai = "sua"
             ids = [int(x["id"]) for x in json.loads(nguoi.split("CẦN SỬA:", 1)[1])]
@@ -115,6 +119,10 @@ class AIGia:
             return 200, HO_SO
         if loai == "thu":
             return 200, {"vi": "Bệ hạ, thần có việc gấp cần bẩm báo."}
+        if loai == "rut_gon":                              # giữ đúng số tiếng tối đa: lấy các chữ đầu
+            return 200, {"lines": [{"id": str(x["id"]),
+                                    "vi": " ".join(x["vi"].split()[:max(1, int(x["so_tieng_toi_da"]))])}
+                                   for x in muc]}
         if hv == "tuchoi" and loai == "dich" and 2 in ids:
             return 200, {"__tu_choi__": True}
         out = []

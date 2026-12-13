@@ -22,8 +22,11 @@ import numpy as np
 SR = 48000
 _KHONG_CUA_SO = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-MAC_DINH = {"khoang_cach": 0.15, "muon_truoc": 0.2, "tang_toc_toi_da": 1.35, "giam_dan": 0.15,
-            "canh_bao_tang_toc": 1.2, "nguong_lang_db": -40.0, "chua_lang": 0.05, "toi_thieu": 0.25}
+MAC_DINH = {"khoang_cach": 0.15, "muon_truoc": 0.2, "tang_toc_toi_da": 1.5, "giam_dan": 0.15,
+            "canh_bao_tang_toc": 1.2, "nguong_lang_db": -40.0, "chua_lang": 0.05, "toi_thieu": 0.25,
+            # 13/12: câu đã đọc nhanh tối đa mà vẫn tràn thì được lấn vào khoảng nghỉ trước câu sau, chừa ít nhất
+            # chừng này giây (thay vì cắt đuôi). Đo trên phim 90 phút: x1.5 còn 38 câu cắt, lấn khoảng nghỉ còn 3.
+            "khoang_cach_toi_thieu": 0.03}
 
 
 def cau_hinh(cfg: dict) -> dict:
@@ -60,15 +63,18 @@ def xep_lich(cau: list[dict], do_dai: dict[str, float], tong: float, cfg: dict) 
     """cau: các câu có giọng (id, start, end, speak_start, speak_end). do_dai: id -> độ dài giọng (đã cắt lặng)."""
     k = cau_hinh(cfg)
     gap, muon, vmax = float(k["khoang_cach"]), float(k["muon_truoc"]), float(k["tang_toc_toi_da"])
+    gmin = min(gap, float(k["khoang_cach_toi_thieu"]))
     ds = sorted((c for c in cau if str(c["id"]) in do_dai), key=lambda c: (_moc(c)[0], str(c["id"])))
     out: list[ViTri] = []
     het_truoc = -1e9                                    # lúc câu trước tắt hẳn
+    gap_sau = gap                                       # khoảng nghỉ câu trước để lại (gmin nếu câu trước đã lấn)
     for i, c in enumerate(ds):
         cid = str(c["id"])
         d = float(do_dai[cid])
         t0 = max(_moc(c)[0], 0.0)
         gioi_han = (_moc(ds[i + 1])[0] - gap) if i + 1 < len(ds) else tong
-        som_nhat = max(0.0, het_truoc + gap)            # không được bắt đầu trước khi câu trước tắt + khoảng cách
+        som_nhat = max(0.0, het_truoc + gap_sau)        # không được bắt đầu trước khi câu trước tắt + khoảng cách
+        gap_sau = gap
         t0 = max(t0, som_nhat)
         vt = ViTri(cid, t0, d, 1.0, d)
         if d <= gioi_han - t0:
@@ -93,12 +99,18 @@ def xep_lich(cau: list[dict], do_dai: dict[str, float], tong: float, cfg: dict) 
         can = d / cho
         vt.toc_do = round(min(can, vmax), 3)
         vt.dai = d / vt.toc_do
-        if vt.dai > cho + 1e-6:                          # 4. vẫn tràn: cắt đuôi
+        if vt.dai > cho + 1e-6 and i + 1 < len(ds):      # 4. vẫn tràn: lấn khoảng nghỉ trước câu sau (chừa gmin)
+            cho_lan = cho + (gap - gmin)
+            gap_sau = gmin
+            vt.ly_do.append(f"đọc nhanh {vt.toc_do:g} lần, lấn khoảng nghỉ trước câu sau "
+                            f"{min(vt.dai, cho_lan) - cho:.2f} giây")
+            cho = cho_lan
+        if vt.dai > cho + 1e-6:                          # 5. vẫn tràn: cắt đuôi
             vt.cat = round(vt.dai - cho, 3)
             vt.dai = cho
             vt.ly_do.append(f"CẦN SỬA: dài quá {vt.cat:.2f} giây dù đã đọc nhanh {vt.toc_do:g} lần — đã cắt đuôi, "
                             "nên rút gọn câu")
-        elif vt.toc_do >= float(k["canh_bao_tang_toc"]):
+        elif vt.toc_do >= float(k["canh_bao_tang_toc"]) and not vt.ly_do:
             vt.ly_do.append(f"đọc nhanh {vt.toc_do:g} lần")
         out.append(vt)
         het_truoc = vt.ket_thuc
@@ -106,8 +118,10 @@ def xep_lich(cau: list[dict], do_dai: dict[str, float], tong: float, cfg: dict) 
 
 
 def kiem_tra_chong(vi_tri: list[ViTri], cfg: dict) -> list[str]:
-    """Mục 10.2 bước 6: hai câu giọng không được chồng nhau. Trả danh sách chỗ chồng (phải rỗng)."""
-    gap = float(cau_hinh(cfg)["khoang_cach"])
+    """Mục 10.2 bước 6: hai câu giọng không được chồng nhau. Trả danh sách chỗ chồng (phải rỗng).
+    Khoảng nghỉ tối thiểu = khoang_cach_toi_thieu (câu đã lấn khoảng nghỉ, xem xep_lich)."""
+    k = cau_hinh(cfg)
+    gap = min(float(k["khoang_cach"]), float(k["khoang_cach_toi_thieu"]))
     ds = sorted((v for v in vi_tri if v.dai > 0), key=lambda v: v.bat_dau)
     return [f"câu {a.id} ({a.bat_dau:.2f}–{a.ket_thuc:.2f}) chồng câu {b.id} (bắt đầu {b.bat_dau:.2f})"
             for a, b in zip(ds, ds[1:]) if a.ket_thuc + gap - 1e-6 > b.bat_dau]

@@ -42,15 +42,15 @@ def test_H02_cai_dat_luu_rieng_khong_dong_config(mt):
     mt.mo()
     d = json.loads(_get(mt, "/api/cai_dat")[1])
     gt = {m["khoa"]: m["gia_tri"] for m in d["muc"]}
-    assert gt["xep_giong.tang_toc_toi_da"] == 1.35 and gt["subtitle.hop_cao_them"] == 0.10 and gt["dieu_phoi.cong"] == mt.cong
+    assert gt["xep_giong.tang_toc_toi_da"] == 1.5 and gt["subtitle.hop_cao_them"] == 0.10 and gt["dieu_phoi.cong"] == mt.cong
     assert gt["ocr.region_y.0"] == 0.70 and gt["ocr.doc_lai_tai_cho"] is True
     # gửi cả bảng như trang Cài đặt: chỉ mục ĐỔI mới được ghi
-    gui = dict(gt, **{"xep_giong.tang_toc_toi_da": "1.5", "ocr.region_y.0": 0.6, "ocr.doc_lai_tai_cho": False})
+    gui = dict(gt, **{"xep_giong.tang_toc_toi_da": "1.4", "ocr.region_y.0": 0.6, "ocr.doc_lai_tai_cho": False})
     ma, kq = _post(mt, "/api/cai_dat", gui)
     assert ma == 200 and kq["ok"] and sorted(kq["da_doi"]) == ["ocr.doc_lai_tai_cho", "ocr.region_y.0",
                                                                "xep_giong.tang_toc_toi_da"], kq
     cd = yaml.safe_load((mt.goc / "cai_dat.yaml").read_text(encoding="utf-8"))
-    assert cd == {"xep_giong": {"tang_toc_toi_da": 1.5}, "ocr": {"region_y": [0.6, 1.0], "doc_lai_tai_cho": False}}
+    assert cd == {"xep_giong": {"tang_toc_toi_da": 1.4}, "ocr": {"region_y": [0.6, 1.0], "doc_lai_tai_cho": False}}
     assert (mt.goc / "config.yaml").read_text(encoding="utf-8") == cfg_goc, "không được sửa config.yaml của fen"
     # sai -> từ chối, không ghi gì
     assert _post(mt, "/api/cai_dat", {"xep_giong.tang_toc_toi_da": 5})[0] == 400
@@ -60,9 +60,9 @@ def test_H02_cai_dat_luu_rieng_khong_dong_config(mt):
     mt.dong()
     mt.mo()
     gt2 = {m["khoa"]: m["gia_tri"] for m in json.loads(_get(mt, "/api/cai_dat")[1])["muc"]}
-    assert gt2["xep_giong.tang_toc_toi_da"] == 1.5 and gt2["ocr.region_y.0"] == 0.6 and gt2["ocr.doc_lai_tai_cho"] is False
+    assert gt2["xep_giong.tang_toc_toi_da"] == 1.4 and gt2["ocr.region_y.0"] == 0.6 and gt2["ocr.doc_lai_tai_cho"] is False
     from vietdub.config import load_config
-    assert load_config(mt.goc / "config.yaml")["xep_giong"]["tang_toc_toi_da"] == 1.5
+    assert load_config(mt.goc / "config.yaml")["xep_giong"]["tang_toc_toi_da"] == 1.4
 
 
 def test_H03_nhat_ky_chung(mt):
