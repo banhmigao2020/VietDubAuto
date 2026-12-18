@@ -122,6 +122,9 @@ class BoDieuPhoi(threading.Thread):
         self._da_chet: set[int] = set()            # video mà tiến trình con đã chắc chắn thoát
         self._kich_thuoc: dict[int, tuple[int, int]] = {}
         self._quet_ke = 0.0
+        self.bao = None                            # hàm báo Telegram (app.py gắn vào); None = không báo
+        self._tt_cu: dict[int, str] | None = None
+        self._bao_ke = 0.0
         self._lan_thu_file = int(self.dp["thu_chuyen_file_lan"])
         self._cho_thu_file = float(self.dp["thu_chuyen_file_cho_giay"])
         self._thu_muc_goi = Path(__file__).resolve().parents[2]   # thư mục chứa gói vietdub
@@ -187,6 +190,26 @@ class BoDieuPhoi(threading.Thread):
         self._den_gio_thu_lai(now)
         self._bat_dau_tiep(now)
         self._chay_ai_dang_cho()
+        if self.bao is not None and now >= self._bao_ke:
+            self._bao_ke = now + 2
+            try:
+                self._bao_doi_trang_thai()
+            except Exception:
+                log.exception("Lỗi khi báo Telegram")
+
+    def _bao_doi_trang_thai(self) -> None:
+        """Báo Telegram khi một video vừa xong hoặc vừa lỗi cần xem (lần đầu chỉ ghi nhớ, không báo)."""
+        moi = {}
+        for v in self.kho.tat_ca_ghi():
+            tt = v["trang_thai"]
+            moi[v["id"]] = tt
+            if self._tt_cu is None or self._tt_cu.get(v["id"]) == tt:
+                continue
+            if tt == "xong":
+                self.bao(f"✅ Xong: {v['ten_file']}")
+            elif tt == "loi_can_xem":
+                self.bao(f"⚠ Lỗi cần xem: {v['ten_file']} — {str(v.get('loi') or '')[:200]}")
+        self._tt_cu = moi
 
     # ================= khởi động lại sau khi tắt =================
     def _khoi_phuc(self) -> None:

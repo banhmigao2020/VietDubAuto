@@ -57,7 +57,7 @@ def _mo_ta(v: dict, thu_tu: int | None, so_lan_toi_da: int) -> dict:
     }
 
 
-def tao_app(cfg: dict, kho: Kho, bo: BoDieuPhoi) -> Flask:
+def tao_app(cfg: dict, kho: Kho, bo: BoDieuPhoi, td=None, bao=None) -> Flask:
     app = Flask(__name__)
     so_lan_toi_da = len(cau_hinh_dieu_phoi(cfg)["thu_lai_sau_giay"])
 
@@ -94,6 +94,8 @@ def tao_app(cfg: dict, kho: Kho, bo: BoDieuPhoi) -> Flask:
     from .web_trang_chinh import gan_trang_chinh
     gan_chi_tiet(app, cfg, kho, bo)                 # GĐ3a: sửa bản dịch / nghe thử / dán bản dịch
     gan_trang_chinh(app, cfg, kho, bo)              # GĐ3b: trang chính, cài đặt, nhật ký, đo giọng
+    from .web_nguon import gan_nguon
+    gan_nguon(app, cfg, td, bao)                    # 2.8: nguồn theo dõi + Telegram
 
     return app
 
@@ -174,7 +176,15 @@ def main(argv: list[str] | None = None) -> int:
     bo = BoDieuPhoi(cfg, kho)
     bo.start()
     bo.san_sang.wait(30)
-    app = tao_app(cfg, kho, bo)
+    from .core import dich_ai
+    from .core.telegram import NguoiBao
+    from .core.theo_doi import BoTheoDoi
+    bao = NguoiBao(cfg)
+    bao.start()
+    bo.bao = bao.bao
+    td = BoTheoDoi(cfg, bao.bao, lambda: dich_ai.cau_hinh(cfg).get("che_do") == "tu_dong")
+    td.start()
+    app = tao_app(cfg, kho, bo, td, bao)
 
     from werkzeug.serving import make_server
     may_chu = make_server("127.0.0.1", cong, app, threaded=True)
@@ -188,8 +198,11 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         log.info("Đang tắt...")
+        td.dung()
         bo.dung()
         bo.join(30)
+        td.join(15)
+        bao.dung()
         try:
             file_dang_chay.unlink()
         except OSError:
