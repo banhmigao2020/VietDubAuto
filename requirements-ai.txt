@@ -1,7 +1,9 @@
 # Mô hình AI (nặng, tải về lần đầu chạy). CAI_DAT.bat cài sẵn các dòng này.
+# torch giữ dưới 2.15: torch 2.16 (ra 17/12/2026) bỏ torch.jit.script nên FunASR không nạp được mô hình
+# (máy fen 18/12: app im lặng chuyển sang whisper, chậm gấp ~10 lần). torchaudio 2.11 chạy với torch >= 2.11.
 funasr
 modelscope
-torch
-torchaudio
+torch>=2.11,<2.15
+torchaudio>=2.11,<2.15
 faster-whisper
 vieneu
