@@ -9,6 +9,10 @@ Gemini) và kiểu Anthropic (/anthropic/messages — Claude). Cách cư xử ch
   loi500  2 lần đầu trả 500              tuchoi  từ chối dịch lô có câu 2
 2.7 (bảng nhân vật): ai.ho_so / ai.bo_sung = bảng AI trả về khi lập / bổ sung bảng; ai.ghi_de["dich" | "sua"][id] =
 các trường trả về cho câu đó (dict, hoặc danh sách dict: lần gọi thứ n lấy phần tử thứ n, hết thì lấy phần tử cuối).
+Câu trả lời hỏng (sửa lỗi bảng trống khi dùng Claude Haiku):
+  ai.hong[(kieu, loai)] = ["cat" | "rac" | None, ...]: lần gọi thứ n của kiểu/loại đó trả câu trả lời bị cắt vì quá
+      dài (stop_reason max_tokens / finish_reason length), chữ không phải JSON, hoặc bình thường (None / hết danh sách).
+  ai.cat_khi[loai] = n: loại ho_so / bo_sung có lời thoại dài hơn n chữ, hoặc lô dich nhiều hơn n câu -> bị cắt.
 """
 from __future__ import annotations
 
@@ -34,6 +38,8 @@ class AIGia:
         self.ho_so = HO_SO
         self.bo_sung: dict = {"nhan_vat": [], "xung_ho": [], "thuat_ngu": []}
         self.ghi_de: dict[str, dict] = {"dich": {}, "sua": {}}
+        self.hong: dict[tuple[str, str], list] = {}
+        self.cat_khi: dict[str, int] = {}
         ai = self
 
         class H(BaseHTTPRequestHandler):
@@ -51,7 +57,21 @@ class AIGia:
                     key = (self.headers.get("Authorization") or "").replace("Bearer ", "")
                     he_thong, nguoi = body["messages"][0]["content"], body["messages"][1]["content"]
                 ma, noi = ai.tra_loi(kieu, key, body.get("model", ""), he_thong, nguoi)
-                if isinstance(noi, str):                                  # lỗi HTTP
+                with ai._khoa:
+                    ai.cac_lan[-1]["body"] = {k: v for k, v in body.items() if k not in ("messages", "system")}
+                if isinstance(noi, dict) and noi.get("__hong__"):
+                    cat = noi["__hong__"] == "cat"
+                    text = '{"nhan_vat": [{"ten_trung": "林' if cat else "Xin lỗi, tôi cần thêm thông tin để lập bảng."
+                    if kieu == "anthropic":
+                        d = {"content": [{"type": "text", "text": text}],
+                             "stop_reason": "max_tokens" if cat else "end_turn",
+                             "usage": {"input_tokens": 1000, "output_tokens": 16000 if cat else 20}}
+                    else:
+                        d = {"choices": [{"message": {"content": text}, "finish_reason": "length" if cat else "stop"}],
+                             "usage": {"prompt_tokens": 1000, "completion_tokens": 16000 if cat else 20}}
+                    noi = d
+                    data = json.dumps(d, ensure_ascii=False).encode("utf-8")
+                elif isinstance(noi, str):                                  # lỗi HTTP
                     data = json.dumps({"error": {"message": noi}}).encode("utf-8")
                 elif noi.get("__tu_choi__"):
                     d = ({"content": [], "stop_reason": "refusal", "usage": {"input_tokens": 500, "output_tokens": 0}}
@@ -122,6 +142,16 @@ class AIGia:
             return 500, "internal error"
         if hv == "cham":
             time.sleep(self.cham_giay)
+        with self._khoa:
+            ds = self.hong.get((kieu, loai))
+            hong = ds.pop(0) if ds else None
+        if hong:
+            return 200, {"__hong__": hong}
+        n = self.cat_khi.get(loai)
+        if n is not None:
+            phan = nguoi.split("LỜI THOẠI", 1)[-1]
+            if (len(ids) if loai == "dich" else len(phan)) > n:
+                return 200, {"__hong__": "cat"}
         if loai == "ho_so":
             return 200, self.ho_so
         if loai == "bo_sung":

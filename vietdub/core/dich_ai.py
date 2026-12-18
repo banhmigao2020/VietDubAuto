@@ -51,8 +51,11 @@ NHA = {
 # gia = [USD / 1 triệu token gửi, USD / 1 triệu token nhận] — giá niêm yết tra ngày 09/12/2026, chỉ để ƯỚC chi phí.
 # them = tham số thêm (máy chủ không nhận thì tự gửi lại không kèm).
 MAU_AI = {
-    "claude_haiku": {"ten": "Claude Haiku 5.5", "nha": "anthropic", "model": "claude-haiku-5-5", "gia": [0.10, 0.50]},
-    "claude_sonnet": {"ten": "Claude Sonnet 5.5", "nha": "anthropic", "model": "claude-sonnet-5-5", "gia": [2.0, 10.0]},
+    # Claude tự "nghĩ" trước khi trả lời, phần nghĩ tính vào giới hạn độ dài -> cho nghĩ ít (effort low)
+    "claude_haiku": {"ten": "Claude Haiku 5.5", "nha": "anthropic", "model": "claude-haiku-5-5", "gia": [0.10, 0.50],
+                     "them": {"output_config": {"effort": "low"}}},
+    "claude_sonnet": {"ten": "Claude Sonnet 5.5", "nha": "anthropic", "model": "claude-sonnet-5-5", "gia": [2.0, 10.0],
+                      "them": {"output_config": {"effort": "low"}}},
     "gpt_luna": {"ten": "ChatGPT GPT-6 Luna", "nha": "openai", "model": "gpt-6-luna", "gia": [0.10, 0.50],
                  "them": {"reasoning_effort": "low"}},
     "deepseek_flash": {"ten": "DeepSeek Flash", "nha": "deepseek", "model": "deepseek-flash", "gia": [0.30, 1.20]},
@@ -61,6 +64,7 @@ MAU_AI = {
     "gemini_flash": {"ten": "Gemini 3.5 Flash", "nha": "gemini", "model": "gemini-3.5-flash", "gia": [1.50, 9.00],
                      "them": {"reasoning_effort": "low"}},
 }
+TOI_DA_TOKEN_CLAUDE = 16000    # độ dài tối đa một câu trả lời của Claude (gồm cả phần nghĩ)
 MAC_DINH = {
     "che_do": "thu_cong",       # thu_cong = như trước (fen tự dịch) · tu_dong = video mới tự gửi AI dịch
     "tang_1": "",               # mã AI dịch chính; "" = AI đầu tiên đã có key theo thứ tự UU_TIEN
@@ -151,11 +155,13 @@ Chỉ trả về JSON: {{"lines":[{{"id":0,"nguoi_noi":"","nguoi_nghe":"","xung"
 
 
 class LoiAI(Exception):
-    """loai: key | het_luot | model | mang | tu_choi | khac | dung"""
+    """loai: key | het_luot | model | mang | tu_choi | bi_cat | bang_trong | khac | dung
 
-    def __init__(self, thong_bao: str, loai: str = "khac"):
+    bi_cat = câu trả lời bị cắt vì quá dài (vẫn tốn tiền: vao/ra = số token đã dùng)."""
+
+    def __init__(self, thong_bao: str, loai: str = "khac", vao: int = 0, ra: int = 0):
         super().__init__(thong_bao)
-        self.thong_bao, self.loai = thong_bao, loai
+        self.thong_bao, self.loai, self.vao, self.ra = thong_bao, loai, vao, ra
 
 
 # ---------------- cấu hình, key ----------------
@@ -295,7 +301,7 @@ class MayAI:
     def _gui(self, key: str, he_thong: str, nguoi: str, them: dict, json_mode: bool) -> tuple[str, int, int]:
         model = self.tt["model"]
         if self.nha["kieu"] == "anthropic":
-            body = {"model": model, "max_tokens": 8192, "system": he_thong,
+            body = {"model": model, "max_tokens": TOI_DA_TOKEN_CLAUDE, "system": he_thong,
                     "messages": [{"role": "user", "content": nguoi}], **them}
             d = _post(self.goc + "/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, body,
                       self.cho_toi_da)
@@ -303,7 +309,10 @@ class MayAI:
                 raise LoiAI("AI từ chối dịch đoạn này", "tu_choi")
             text = "".join(b.get("text", "") for b in d.get("content") or [] if b.get("type") == "text")
             u = d.get("usage") or {}
-            return text, int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
+            vao, ra = int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
+            if d.get("stop_reason") == "max_tokens":
+                raise LoiAI(f"{self.ten}: câu trả lời bị cắt vì quá dài ({ra:,} token)", "bi_cat", vao, ra)
+            return text, vao, ra
         body = {"model": model, "messages": [{"role": "system", "content": he_thong},
                                              {"role": "user", "content": nguoi}], **them}
         if json_mode:
@@ -314,7 +323,10 @@ class MayAI:
         if msg.get("refusal") or (ch.get("finish_reason") == "content_filter" and not msg.get("content")):
             raise LoiAI("AI từ chối dịch đoạn này", "tu_choi")
         u = d.get("usage") or {}
-        return str(msg.get("content") or ""), int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+        vao, ra = int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+        if ch.get("finish_reason") == "length":
+            raise LoiAI(f"{self.ten}: câu trả lời bị cắt vì quá dài ({ra:,} token)", "bi_cat", vao, ra)
+        return str(msg.get("content") or ""), vao, ra
 
     def goi(self, he_thong: str, nguoi: str, json_mode: bool = True) -> tuple[str, int, int]:
         them = dict(self.tt.get("them") or {})
@@ -394,6 +406,22 @@ def thu_ket_noi(cfg: dict, ma: str) -> dict:
     obj = _json_tu(text)
     vi = str(obj.get("vi") if isinstance(obj, dict) else text).strip()[:200]
     return {"ok": True, "tra_loi": vi, "giay": round(time.time() - t0, 1), "token_gui": vao, "token_nhan": ra}
+
+
+TOI_THIEU_CHU_CHIA = 300      # phần lời thoại ngắn hơn thế thì không chia đôi nữa
+
+
+def _bang_trong(bang: dict) -> bool:
+    """Bảng chưa có nhân vật nào và fen chưa duyệt (fen đã duyệt bảng trống thì để nguyên)."""
+    return not bang.get("nhan_vat") and bang.get("trang_thai") != "da_duyet"
+
+
+def _ly_do_hong(text: str) -> str:
+    """Mô tả ngắn câu trả lời không đọc được, để ghi Nhật ký."""
+    t = re.sub(r"\s+", " ", text or "").strip()
+    if not t:
+        return "trả về rỗng"
+    return f"trả về {len(text):,} ký tự không đọc được, mở đầu: «{t[:60]}»"
 
 
 def _json_tu(text: str):
@@ -494,6 +522,8 @@ class DichAI:
         self.token: dict[str, list[int]] = {}
         self.ho_so: dict = {}
         self.bang: dict = {}
+        self.bang_trong = False      # chế độ trọn gói: không lập được bảng nhân vật, vẫn dịch tiếp
+        self.ma_vua_goi = ""
 
     # -- tiện ích --
     def _kiem_dung(self) -> None:
@@ -522,6 +552,8 @@ class DichAI:
         ghi_nguyen_tu(p, json.dumps(d, ensure_ascii=False, indent=1))
 
     def _tinh_token(self, ma: str, vao: int, ra: int) -> None:
+        if not (vao or ra) and ma not in self.token:      # lỗi không tốn token: không ghi AI này vào danh sách đã dùng
+            return
         t = self.token.setdefault(ma, [0, 0])
         t[0] += vao
         t[1] += ra
@@ -555,16 +587,37 @@ class DichAI:
         """Gọi AI dịch chính; lỗi hẳn thì chuyển sang AI dự phòng (nếu có) cho phần còn lại."""
         while True:
             ma = self.ai_dang_dung
+            self.ma_vua_goi = ma
             try:
                 text, vao, ra = self.may[ma].goi(he_thong, nguoi)
                 self._tinh_token(ma, vao, ra)
                 return text
             except LoiAI as e:
-                if e.loai in ("dung", "tu_choi") or self.i + 1 >= len(self.ds):
+                self._tinh_token(ma, e.vao, e.ra)                # câu trả lời bị cắt vẫn tính tiền
+                if e.loai in ("dung", "tu_choi", "bi_cat") or self.i + 1 >= len(self.ds):
                     raise
                 self.i += 1
                 self.ghi(f"{self.may[ma].ten} lỗi ({e.thong_bao}) — chuyển sang AI dự phòng "
                          f"{self.may[self.ai_dang_dung].ten}")
+
+    def _goi_ai_khac(self, he_thong: str, nguoi: str, tru: str) -> tuple[str, str] | None:
+        """Nhờ AI khác (dự phòng, AI sửa câu lỗi) làm lại một yêu cầu mà AI `tru` trả về hỏng.
+        Trả (câu trả lời, mã AI) hoặc None nếu không còn AI nào làm được."""
+        for ma in dict.fromkeys(self.ds + ([self.tang_2] if self.tang_2 else [])):
+            if ma == tru:
+                continue
+            self.ghi(f"Nhờ {self.may[ma].ten} làm lại phần này")
+            try:
+                text, vao, ra = self.may[ma].goi(he_thong, nguoi)
+                self._tinh_token(ma, vao, ra)
+            except LoiAI as e:
+                self._tinh_token(ma, e.vao, e.ra)
+                if e.loai == "dung":
+                    raise
+                self.ghi(f"{self.may[ma].ten} cũng không làm được ({e.thong_bao})")
+                continue
+            return text, ma
+        return None
 
     # -- các bước --
     def _phan_loi_thoai(self, cau: list[dict]) -> list[str]:
@@ -593,6 +646,9 @@ class DichAI:
         with _khoa_phim(khoa):                                # 2 tập cùng phim dịch cùng lúc: tập sau chờ tập đầu lập xong
             with bnv.KHOA_GHI:
                 bang = bnv.doc(self.cfg, khoa)
+            if bang is not None and _bang_trong(bang):
+                self.ghi(f"Bảng nhân vật phim '{ten}' đang trống — lập lại từ lời thoại tập này")
+                bang = None
             if bang is None or self.ma not in (bang.get("da_doc") or []):
                 tam = bnv.bang_moi(ten)
                 if bang is None:
@@ -606,8 +662,9 @@ class DichAI:
                     self._doc_loi_thoai_vao_bang(tam, cau, bang)
                 with bnv.KHOA_GHI:
                     dia = bnv.doc(self.cfg, khoa)
-                    if dia is None:
-                        bang = {**tam, "da_doc": [self.ma], "phien_ban": 1}
+                    if dia is None or _bang_trong(dia):
+                        bang = {**tam, "da_doc": [self.ma],
+                                "phien_ban": int((dia or {}).get("phien_ban") or 0) + 1}
                         bnv.ghi(self.cfg, bang)
                         self.ghi(f"Lập bảng nhân vật phim '{ten}': {len(bang['nhan_vat'])} nhân vật, "
                                  f"{len(bang['xung_ho'])} cặp xưng hô")
@@ -620,6 +677,13 @@ class DichAI:
                         self.ghi(f"Bảng nhân vật phim '{ten}': " + (f"thêm {them} mục mới từ tập này" if them
                                                                      else "tập này không có nhân vật mới"))
         self.bang = bang
+        if _bang_trong(bang):
+            if self.cho_duyet:
+                raise LoiAI(f"Không lập được bảng nhân vật phim '{ten}' (AI trả về không đọc được — xem Nhật ký). "
+                            "Bấm 'Dịch bằng AI' để thử lại, hoặc đổi AI dịch chính trong Cài đặt.", "bang_trong")
+            self.bang_trong = True
+            self.ghi(f"⚠ Không lập được bảng nhân vật phim '{ten}' — vẫn dịch tiếp nhưng không có bảng. Mở trang "
+                     "👥 Bảng nhân vật, bấm 'Lập lại bảng' rồi 'Dịch lại theo bảng mới'.")
         if self.cho_duyet and bang.get("trang_thai") != "da_duyet":
             ghi_nguyen_tu(self.d / "cho_duyet_bang", khoa)
             self.ghi(f"Chờ fen duyệt bảng nhân vật phim '{ten}' rồi mới dịch")
@@ -631,26 +695,52 @@ class DichAI:
         return False
 
     def _doc_loi_thoai_vao_bang(self, tam: dict, cau: list[dict], bang: dict | None) -> None:
-        from . import bang_nhan_vat as bnv
         cac_phan = self._phan_loi_thoai(cau)
-        ten_file = f"Tên file phim (gợi ý bối cảnh): {Path(self.ten_video).stem}\n\n"
         for k, phan in enumerate(cac_phan):
             self._kiem_dung()
             self.bao(f"Dịch bằng AI: lập bảng nhân vật ({k + 1}/{len(cac_phan)})", 2)
-            if bang is None and k == 0:
-                text = self._goi_dich(PROMPT_HO_SO, ten_file + "LỜI THOẠI:\n" + phan)
-            else:
-                hien = bnv.ho_so(bang) if bang is not None else {}
-                hien = {**hien, "nhan_vat": (hien.get("nhan_vat") or []) + tam["nhan_vat"],
-                        "xung_ho": (hien.get("xung_ho") or []) + tam["xung_ho"],
-                        "thuat_ngu": (hien.get("thuat_ngu") or []) + tam["thuat_ngu"]}
-                text = self._goi_dich(PROMPT_BO_SUNG, ten_file + "BẢNG NHÂN VẬT HIỆN CÓ:\n"
-                                      + json.dumps(hien, ensure_ascii=False) + "\n\nLỜI THOẠI (phần tiếp):\n" + phan)
-            obj = _json_tu(text)
-            if not isinstance(obj, dict):
-                self.ghi(f"Bảng nhân vật phần {k + 1}: AI trả về không đọc được — bỏ qua phần này")
-                continue
-            bnv.tron(tam, obj, False)
+            self._doc_phan_bang(tam, phan, bang, f"{k + 1}")
+
+    def _doc_phan_bang(self, tam: dict, phan: str, bang: dict | None, nhan: str) -> None:
+        """Đọc một phần lời thoại vào bảng tạm. Câu trả lời bị cắt -> chia đôi phần đó; trả về hỏng -> nhờ AI khác."""
+        from . import bang_nhan_vat as bnv
+        ten_file = f"Tên file phim (gợi ý bối cảnh): {Path(self.ten_video).stem}\n\n"
+        if bang is None and not tam["nhan_vat"]:
+            he_thong, nguoi = PROMPT_HO_SO, ten_file + "LỜI THOẠI:\n" + phan
+        else:
+            hien = bnv.ho_so(bang) if bang is not None else {}
+            hien = {**hien, "nhan_vat": (hien.get("nhan_vat") or []) + tam["nhan_vat"],
+                    "xung_ho": (hien.get("xung_ho") or []) + tam["xung_ho"],
+                    "thuat_ngu": (hien.get("thuat_ngu") or []) + tam["thuat_ngu"]}
+            he_thong = PROMPT_BO_SUNG
+            nguoi = (ten_file + "BẢNG NHÂN VẬT HIỆN CÓ:\n" + json.dumps(hien, ensure_ascii=False)
+                     + "\n\nLỜI THOẠI (phần tiếp):\n" + phan)
+        try:
+            text = self._goi_dich(he_thong, nguoi)
+        except LoiAI as e:
+            if e.loai not in ("bi_cat", "tu_choi"):
+                raise
+            dong = phan.split("\n")
+            if len(dong) >= 2 and len(phan) > TOI_THIEU_CHU_CHIA:
+                self.ghi(f"Bảng nhân vật phần {nhan}: {e.thong_bao} — chia đôi phần này để gửi lại")
+                giua = len(dong) // 2
+                self._doc_phan_bang(tam, "\n".join(dong[:giua]), bang, nhan + "a")
+                self._doc_phan_bang(tam, "\n".join(dong[giua:]), bang, nhan + "b")
+                return
+            self.ghi(f"Bảng nhân vật phần {nhan}: {e.thong_bao}")
+            text = None
+        obj = _json_tu(text) if text is not None else None
+        if text is not None and not isinstance(obj, dict):
+            self.ghi(f"Bảng nhân vật phần {nhan}: {self.may[self.ma_vua_goi].ten} {_ly_do_hong(text)}")
+        if not isinstance(obj, dict):
+            lai = self._goi_ai_khac(he_thong, nguoi, self.ma_vua_goi)
+            obj = _json_tu(lai[0]) if lai else None
+            if lai and not isinstance(obj, dict):
+                self.ghi(f"Bảng nhân vật phần {nhan}: {self.may[lai[1]].ten} {_ly_do_hong(lai[0])}")
+        if not isinstance(obj, dict):
+            self.ghi(f"Bảng nhân vật phần {nhan}: không AI nào đọc được — bỏ qua phần này")
+            return
+        bnv.tron(tam, obj, False)
 
     def _ho_so_gui(self) -> str:
         return json.dumps(self.ho_so, ensure_ascii=False)
@@ -676,17 +766,21 @@ class DichAI:
             try:
                 text = self._goi_dich(he_thong, "\n\n".join(phan))
             except LoiAI as e:
-                if e.loai != "tu_choi":
+                if e.loai not in ("tu_choi", "bi_cat"):
                     raise
-                if len(con) > 1:                             # chia đôi dần: chỉ mất đúng câu bị từ chối
-                    self.ghi(f"AI từ chối dịch câu {con[0]['id']}–{con[-1]['id']} — chia nhỏ để dịch")
+                ly_do = "AI từ chối dịch" if e.loai == "tu_choi" else "Câu trả lời bị cắt vì quá dài khi dịch"
+                if len(con) > 1:                             # chia đôi dần: chỉ mất đúng câu bị từ chối / quá dài
+                    self.ghi(f"{ly_do} câu {con[0]['id']}–{con[-1]['id']} — chia nhỏ để dịch")
                     giua = len(con) // 2
                     self._dich_lo(con[:giua], ket_qua, cau, toi_da, da_co)
                     self._dich_lo(con[giua:], ket_qua, cau, toi_da, da_co)
                     return
-                self.ghi(f"AI từ chối dịch câu {con[0]['id']} — để trống cho fen dịch tay")
+                self.ghi(f"{ly_do} câu {con[0]['id']} — để trống cho fen dịch tay")
                 return
             moi = _dong_tra_ve(_json_tu(text))
+            if not moi:
+                self.ghi(f"Lô câu {con[0]['id']}–{con[-1]['id']}: {self.may[self.ma_vua_goi].ten} "
+                         f"{_ly_do_hong(text)}")
             ids = {int(c["id"]) for c in con}
             for i, x in moi.items():
                 if i in ids:
@@ -996,6 +1090,8 @@ class DichAI:
               "file": file.name if file else "", "chi_phi_usd": round(tien, 4), "giay": round(time.time() - t0, 1),
               "token": self.token, "ai": [thong_tin_ai(self.cfg, m).get("ten", m) for m in self.token],
               "can_xem": len(can_xem), "ten_phim": self.bang.get("ten_phim", ""), "khoa": self.bang.get("khoa", "")}
+        if self.bang_trong:
+            kq["bang_trong"] = True
         if so_dich_lai is not None:
             kq["dich_lai_bang"] = True
             kq["so_cau_dich_lai"] = so_dich_lai
