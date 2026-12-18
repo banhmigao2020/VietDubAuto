@@ -159,7 +159,9 @@ def _mo_app(tao_mt, ai: AIGia, dich_ai: dict | None = None, key: dict | None = N
             cho_tt: str | None = "cho_ban_dich"):
     from test_gd2_dich_ngoai import THAT
     from test_gd2_luot1 import _tha_that
-    mt = tao_mt({**THAT, "dich_ai": {"goc_rieng": ai.goc_rieng(), "cho_loi_giay": [0.1, 0.2], **(dich_ai or {})}})
+    # 2.7: các test 2.5 không chờ duyệt bảng nhân vật (luồng duyệt bảng: test_gd27_bang_nhan_vat.py)
+    mt = tao_mt({**THAT, "dich_ai": {"goc_rieng": ai.goc_rieng(), "cho_loi_giay": [0.1, 0.2],
+                                     "duyet_bang_truoc": False, **(dich_ai or {})}})
     (mt.goc / "bi_mat.yaml").write_text(yaml.safe_dump(KEY if key is None else key), encoding="utf-8")
     mt.mo()
     _tha_that(mt, ten)
