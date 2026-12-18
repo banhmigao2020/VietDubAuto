@@ -7,6 +7,8 @@ Gemini) và kiểu Anthropic (/anthropic/messages — Claude). Cách cư xử ch
   thieu   lần đầu mỗi lô bỏ sót 1 câu    dai     lần đầu câu 3 dài quá (để bước sửa câu lỗi sửa)
   daihet  câu nào dịch ra cũng dài quá (cả phim phải sửa câu lỗi, nhiều nhóm)
   loi500  2 lần đầu trả 500              tuchoi  từ chối dịch lô có câu 2
+2.7 (bảng nhân vật): ai.ho_so / ai.bo_sung = bảng AI trả về khi lập / bổ sung bảng; ai.ghi_de["dich" | "sua"][id] =
+các trường trả về cho câu đó (dict, hoặc danh sách dict: lần gọi thứ n lấy phần tử thứ n, hết thì lấy phần tử cuối).
 """
 from __future__ import annotations
 
@@ -29,6 +31,9 @@ class AIGia:
         self._da_thieu: set = set()
         self._da_dai = False
         self._dem: dict[str, int] = {}
+        self.ho_so = HO_SO
+        self.bo_sung: dict = {"nhan_vat": [], "xung_ho": [], "thuat_ngu": []}
+        self.ghi_de: dict[str, dict] = {"dich": {}, "sua": {}}
         ai = self
 
         class H(BaseHTTPRequestHandler):
@@ -89,7 +94,9 @@ class AIGia:
 
     def tra_loi(self, kieu: str, key: str, model: str, he_thong: str, nguoi: str):
         hv = key.split("-")[0]
-        if "Chưa dịch câu nào" in he_thong:
+        if "BẢNG NHÂN VẬT HIỆN CÓ" in nguoi:              # 2.7: bổ sung bảng nhân vật (tập sau / phần sau)
+            loai, ids = "bo_sung", []
+        elif "Chưa dịch câu nào" in he_thong:
             loai, ids = "ho_so", []
         elif "CẦN RÚT GỌN:" in nguoi:                      # 13/12: rút gọn câu bị cắt đuôi
             loai = "rut_gon"
@@ -116,7 +123,9 @@ class AIGia:
         if hv == "cham":
             time.sleep(self.cham_giay)
         if loai == "ho_so":
-            return 200, HO_SO
+            return 200, self.ho_so
+        if loai == "bo_sung":
+            return 200, self.bo_sung
         if loai == "thu":
             return 200, {"vi": "Bệ hạ, thần có việc gấp cần bẩm báo."}
         if loai == "rut_gon":                              # giữ đúng số tiếng tối đa: lấy các chữ đầu
@@ -138,5 +147,12 @@ class AIGia:
                 self._da_dai = True
                 vi = ("Chuyện này vô cùng hệ trọng, tuyệt đối không được để cho bất kỳ ai ở bên ngoài cung điện "
                       "biết được dù chỉ một chút xíu nào cả nhé các ngươi")
-            out.append({"id": i, "nguoi_noi": "Đại thần", "nguoi_nghe": "Hoàng đế", "vi": vi})
+            dong = {"id": i, "nguoi_noi": "Đại thần", "nguoi_nghe": "Hoàng đế", "vi": vi}
+            gd = (self.ghi_de.get(loai) or {}).get(i)
+            if isinstance(gd, list):
+                with self._khoa:
+                    gd = gd.pop(0) if len(gd) > 1 else gd[0]
+            if isinstance(gd, dict):
+                dong.update(gd)
+            out.append(dong)
         return 200, {"lines": out}

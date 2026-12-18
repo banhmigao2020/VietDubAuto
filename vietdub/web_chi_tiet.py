@@ -60,6 +60,8 @@ def gan_chi_tiet(app: Flask, cfg: dict, kho, bo) -> None:
         lich = {x["id"]: x for x in _doc(tm / "lich.json", [])}
         giong = _doc(tm / "giong.json", {})
         toc = toc_do_giong(cfg)[0]
+        from .core.dich_ai import la_file_ai
+        can_xem = _doc(tm / "dich_ai" / "can_xem.json", {}) or {}         # 2.7: câu AI còn nghi sai xưng hô
         hang = []
         for c in cau:
             k = str(c["id"])
@@ -68,7 +70,8 @@ def gan_chi_tiet(app: Flask, cfg: dict, kho, bo) -> None:
             hang.append({"id": int(c["id"]), "bat_dau": c["start"], "ket_thuc": c["end"], "zh": c.get("zh", ""),
                          "vi": vi, "so_tieng": dem_so_tieng(chuan_hoa_loi_doc(vi, c.get("zh", ""))[0]) if vi else 0,
                          "toi_da": so_tieng_toi_da(c, cfg, toc), "toc_do": l.get("toc_do"), "cat": l.get("cat") or 0,
-                         "ly_do": l.get("ly_do") or [], "co_giong": k in giong, "ghi_chu": c.get("note", "")})
+                         "ly_do": l.get("ly_do") or [], "co_giong": k in giong, "ghi_chu": c.get("note", ""),
+                         "can_xem": str(can_xem.get(k) or "") if la_file_ai((nhan.get(k) or {}).get("file", "")) else ""})
         tp = _doc(tm / "ghep.json", {}).get("thanh_pham")
         return jsonify({"ok": True, "id": vid, "ma_phim": ma_phim(vid), "ten_file": v["ten_file"],
                         "trang_thai": v["trang_thai"], "ghi_chu": v["ghi_chu"], "loi": v["loi"],
@@ -229,14 +232,14 @@ const VID=__MA_VIDEO__;let D=null;const sua={};let am=null;
 const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dem=s=>s.split(/\s+/).filter(w=>/[0-9A-Za-zÀ-ỹĐđ]/.test(w)).length;
 const gio=t=>{t=Math.max(0,t);const m=Math.floor(t/60),s=(t%60).toFixed(1);return m+":"+(s<10?"0":"")+s};
-function can_sua(c){return !c.vi||c.cat>0||(c.toc_do&&c.toc_do>=1.2)||dem(sua[c.id]??c.vi)>c.toi_da}
+function can_sua(c){return !c.vi||(c.can_xem&&!(c.id in sua))||c.cat>0||(c.toc_do&&c.toc_do>=1.2)||dem(sua[c.id]??c.vi)>c.toi_da}
 function ve(){
  const loc=document.getElementById('loc').checked;
  document.getElementById('ds').innerHTML=D.cau.filter(c=>!loc||can_sua(c)).map(c=>{
   const vi=sua[c.id]??c.vi, n=dem(vi), lop=c.cat>0?'do':(c.toc_do&&c.toc_do>=1.2?'vang':'');
   const nhan=c.cat>0?`<br><span class="qua">cắt ${c.cat.toFixed(1)}s</span>`:(c.toc_do&&c.toc_do>1?`<br><span class="gc">nhanh ${c.toc_do.toFixed(2)}x</span>`:'');
   return `<tr class="${lop} ${c.id in sua?'da_sua':''}" id="h${c.id}"><td>${c.id}</td><td>${gio(c.bat_dau)}</td><td>${e(c.zh)}${c.ghi_chu?`<div class="gc">${e(c.ghi_chu)}</div>`:''}</td>
-   <td><textarea data-id="${c.id}" oninput="go(this)">${e(vi)}</textarea></td>
+   <td><textarea data-id="${c.id}" oninput="go(this)">${e(vi)}</textarea>${c.can_xem&&!(c.id in sua)?`<div class="qua">⚠ Cần xem: ${e(c.can_xem)}</div>`:''}</td>
    <td id="n${c.id}" class="${n>c.toi_da?'qua':''}">${n} / ${c.toi_da}${nhan}</td>
    <td><button class="nut" title="Nghe tiếng gốc" onclick="nghe(${c.id},'goc')">🔈 gốc</button>${c.co_giong?`<button class="nut" title="Nghe giọng lồng" onclick="nghe(${c.id},'long')">🎙 lồng</button>`:''}</td></tr>`}).join('');
 }

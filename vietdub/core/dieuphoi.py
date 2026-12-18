@@ -46,6 +46,8 @@ DUOC_PHEP = {
     "long_tieng_lai": {"xong"},
     "sua_ban_dich": {"xong", "cho_ban_dich", "dang_dich_ai"},  # màn hình sửa bản dịch (GĐ3a) — không phải nút trên bảng
     "dich_ai": {"cho_ban_dich"},                    # phần 2.5: gửi AI dịch (song song với cách dịch thủ công)
+    "dich_lai_bang": {"xong", "cho_ban_dich"},      # phần 2.7: fen sửa bảng nhân vật -> AI dịch lại đúng các câu
+                                                    # bị ảnh hưởng, rồi lồng tiếng lại (trang Bảng nhân vật)
     "dung_ai": {"dang_dich_ai"},
     "don_dep": {"xong"},
     "an_khoi_ds": {"xong", "loi_can_xem"},          # 11/12: ẩn khỏi danh sách (dọn luôn dữ liệu tạm); video lỗi
@@ -67,7 +69,7 @@ def cau_hinh_dieu_phoi(cfg: dict) -> dict:
 
 LENH_CO_DU_LIEU = {"sua_ban_dich"}
 LOI_MAT_GOC = "Không còn thấy file gốc trong Video gốc"
-LENH_AN = {"sua_ban_dich"}                           # thao tác của màn hình chi tiết, không hiện thành nút trên bảng
+LENH_AN = {"sua_ban_dich", "dich_lai_bang"}          # thao tác của màn hình chi tiết / trang bảng nhân vật
 
 
 def nut_duoc_bam(v: dict, ca_an: bool = False) -> list[str]:
@@ -770,9 +772,8 @@ class BoDieuPhoi(threading.Thread):
         except OSError as e:
             raise LoiThaoTac(f"Không đưa được video gốc về 'Video gốc' (đang mở ở chương trình khác?): {e}", 409)
 
-    def _lenh_long_tieng_lai(self, v: dict):
-        """Giữ phần quét chữ / nghe tiếng / bảng câu; làm lại tạo giọng → ghép video. Bản dịch: bản đã có + file mới
-        trong '2. Da dich' (file mới thắng) — để sửa vài câu chỉ cần thả file có các câu đó."""
+    def _chuan_bi_long_tieng_lai(self, v: dict) -> None:
+        """Giữ quét chữ / nghe tiếng / bảng câu; xóa dấu xong của tạo giọng → ghép video để làm lại."""
         tm = self._thu_muc_cua(v)
         if not (tm / "xong_xuat_can_dich").exists() or not (tm / "ban_dich_nhan.json").exists():
             raise LoiThaoTac("Dữ liệu tạm của video này không còn (đã dọn?) — dùng 'Làm lại từ đầu'.", 409)
@@ -788,10 +789,33 @@ class BoDieuPhoi(threading.Thread):
             pass
         for ten in [f.name for f in self.da_dich.iterdir()] if self.da_dich.exists() else []:
             self._bd_da_doc.pop(ten, None)           # đọc lại mọi file đang có trong '2. Da dich'
+
+    def _lenh_long_tieng_lai(self, v: dict):
+        """Giữ phần quét chữ / nghe tiếng / bảng câu; làm lại tạo giọng → ghép video. Bản dịch: bản đã có + file mới
+        trong '2. Da dich' (file mới thắng) — để sửa vài câu chỉ cần thả file có các câu đó."""
+        self._chuan_bi_long_tieng_lai(v)
         self._bd_can_xet.add(v["id"])                # xét lại dù không có file mới (dùng bản dịch đã có)
         self.kho.cap_nhat(v["id"], trang_thai="cho_ban_dich", vi_tri=None, so_lan_thu=0, loi="", buoc="",
                           phan_tram=0, ten_trong_da_xu_ly="", ghi_chu="Lồng tiếng lại: đang đọc bản dịch (bản đã có "
                                                                    "+ file mới trong '2. Da dich')...")
+
+    def _lenh_dich_lai_bang(self, v: dict):
+        """Phần 2.7: fen sửa bảng nhân vật rồi bấm 'Dịch lại theo bảng mới' — AI dịch lại đúng các câu bị ảnh hưởng
+        (câu fen tự dịch giữ nguyên), xong thì tự lồng tiếng lại."""
+        from .dich_ai import chon_ai
+        tm = self._thu_muc_cua(v)
+        if not (tm / "cau.json").exists():
+            raise LoiThaoTac("Video này chưa có bảng câu (lượt 1 chưa xong).", 409)
+        c = chon_ai(self.cfg)
+        if c["loi"]:
+            raise LoiThaoTac(c["loi"], 409)
+        if v["trang_thai"] == "xong":
+            self._chuan_bi_long_tieng_lai(v)
+        (tm / "dich_ai").mkdir(parents=True, exist_ok=True)
+        fileops.ghi_nguyen_tu(tm / "dich_ai" / "dich_lai_bang", "1")
+        self.kho.cap_nhat(v["id"], trang_thai="dang_dich_ai", vi_tri=None, so_lan_thu=0, loi="", buoc="",
+                          phan_tram=0, ten_trong_da_xu_ly="",
+                          ghi_chu="Sắp gửi AI dịch lại các câu bị ảnh hưởng theo bảng nhân vật mới...")
 
     def _lenh_sua_quet_chu(self, v: dict):
         """Quét lại các phút quét hỏng + gộp câu lại (cắt chữ logo), giữ ID / bản dịch / giọng của câu cũ, rồi lồng
@@ -935,6 +959,9 @@ class BoDieuPhoi(threading.Thread):
         self._ai[vid] = dung
         self._ai_bao_cho.discard(vid)
         tm, ten, ma = self._thu_muc_cua(v), v["ten_file"], ma_phim(vid)
+        from .dich_ai import cau_hinh
+        # thủ công: tập đầu của phim chờ fen duyệt bảng nhân vật; Tự động trọn gói: không chờ, fen sửa bảng sau
+        cho_duyet = (not self._ai_tu_dong()) and bool(cau_hinh(self.cfg).get("duyet_bang_truoc", True))
         self.kho.cap_nhat(vid, buoc="Dịch bằng AI", phan_tram=0, loi="", ghi_chu="Đang gửi AI dịch...")
 
         def bao(buoc: str, pct: int) -> None:
@@ -943,7 +970,7 @@ class BoDieuPhoi(threading.Thread):
         def chay() -> None:
             try:
                 kq = DichAI(self.cfg, tm, ten, ma, dung, bao,
-                            lambda s: log.info("[AI %s] %s", ma, s)).chay()
+                            lambda s: log.info("[AI %s] %s", ma, s), cho_duyet=cho_duyet).chay()
                 self._su_kien.put(("xong", vid, dung, kq))
             except LoiAI as e:
                 if e.loai != "dung":
@@ -974,13 +1001,24 @@ class BoDieuPhoi(threading.Thread):
             self._ai.pop(vid, None)
             if loai == "xong":
                 kq = du_lieu
+                if kq.get("cho_duyet_bang"):
+                    self.kho.cap_nhat(vid, trang_thai="cho_ban_dich", buoc="", phan_tram=0, loi="",
+                                      ghi_chu=f"Bảng nhân vật phim '{kq.get('ten_phim', '')}' đã lập — mở trang "
+                                              "👥 Bảng nhân vật, xem rồi bấm Duyệt; duyệt xong VietDub tự dịch tiếp.")
+                    log.info("Chờ duyệt bảng nhân vật: %s", v["ten_file"])
+                    continue
                 if kq.get("khong_can"):
                     gc = "Fen đã dịch đủ — không cần AI. Đang kiểm tra bản dịch..."
                 else:
                     gc = (f"AI đã dịch {kq['da_dich']}/{kq['so_cau']} câu ({', '.join(kq.get('ai') or [])}, chi phí ước "
                           f"{kq.get('chi_phi_usd', 0):.4f} USD) — đang kiểm tra bản dịch...")
+                    if kq.get("dich_lai_bang"):
+                        gc = (f"AI đã dịch lại {kq.get('so_cau_dich_lai', 0)} câu theo bảng nhân vật mới (chi phí ước "
+                              f"{kq.get('chi_phi_usd', 0):.4f} USD) — đang kiểm tra bản dịch rồi lồng tiếng lại...")
                     if kq.get("thieu"):
                         gc += f" Còn {len(kq['thieu'])} câu AI không dịch được: fen dịch tay nốt (trang của video)."
+                    if kq.get("can_xem"):
+                        gc += (f" {kq['can_xem']} câu nghi sai xưng hô: đánh dấu 'Cần xem' trên trang của video.")
                 self._bd_can_xet.add(vid)
                 self.kho.cap_nhat(vid, trang_thai="cho_ban_dich", buoc="", phan_tram=0, loi="", ghi_chu=gc)
                 log.info("Xong dịch bằng AI: %s", v["ten_file"])

@@ -152,8 +152,10 @@ def uoc_con_lai(v: dict, cfg: dict, lich_su: dict[str, float]) -> float | None:
 
 
 def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
+    from .web_bang_nhan_vat import gan_bang_nhan_vat
     from .web_dich_ai import KHUNG_AI, gan_dich_ai
     gan_dich_ai(app, cfg)
+    gan_bang_nhan_vat(app, cfg, kho, bo)
     cfg_path = Path(cfg["_config_path"])
 
     @app.get("/")
@@ -347,6 +349,7 @@ TRANG_CHINH = """<!doctype html><html lang="vi"><meta charset="utf-8"><title>Vie
 <div class="dau"><h2>VietDubAuto <small class="gc">__PHIEN_BAN__</small></h2>
 <button class="nut" onclick="mo('video_goc')">📂 Video gốc</button><button class="nut" onclick="mo('can_dich')">📂 1. Can dich</button>
 <button class="nut" onclick="mo('da_dich')">📂 2. Da dich</button><button class="nut" onclick="mo('thanh_pham')">📂 Video thành phẩm</button>
+<a class="nut" href="/bang_nhan_vat">👥 Bảng nhân vật</a>
 <a class="nut" href="/cai_dat">⚙ Cài đặt</a><a class="nut" href="/nhat_ky">📜 Nhật ký</a></div>
 <p class="gc">Thả video vào <b>Video gốc</b> → file cần dịch ra <b>1. Can dich</b> → dịch bằng ChatGPT / Claude → dán vào trang của video
 (bấm tên video) hoặc lưu vào <b>2. Da dich</b> → thành phẩm ở <b>Video thành phẩm</b>.</p>

@@ -101,11 +101,13 @@ def gan_dich_ai(app: Flask, cfg: dict) -> None:
 KHUNG_AI = """<style>.muc_ai{grid-template-columns:minmax(0,360px) 300px minmax(0,1fr)}.muc_ai select{width:100%}</style>
 <h3>Dịch bằng AI</h3>
 <p class="gc">Dịch thủ công (ChatGPT / Claude trên web rồi lưu vào <b>2. Da dich</b> hoặc dán trên trang video) vẫn chạy
-như cũ. AI chỉ dịch khi fen chọn "AI tự dịch" dưới đây, hoặc bấm <b>🤖 Dịch bằng AI</b> trên một video đang chờ bản dịch.
+như cũ. AI chỉ dịch khi fen bật "Tự động trọn gói" dưới đây, hoặc bấm <b>🤖 Dịch bằng AI</b> trên một video đang chờ bản dịch.
 Bản dịch của fen luôn được ưu tiên hơn bản của AI.</p>
-<div class="muc muc_ai"><label for="ai_che_do">Cách dịch cho video mới</label><select id="ai_che_do">
-<option value="thu_cong">Thủ công — fen tự dịch (như trước)</option><option value="tu_dong">AI tự dịch ngay sau lượt 1</option>
-</select><span class="gc">Dù chọn cách nào, từng video vẫn bấm "Dịch bằng AI" / "Dừng AI" được</span></div>
+<div class="muc muc_ai"><label for="ai_che_do">Tự động trọn gói</label><select id="ai_che_do">
+<option value="thu_cong">Tắt — tui làm thủ công (như trước)</option><option value="tu_dong">Bật — Tự động trọn gói</option>
+</select><span class="gc">Bật: video mới tự dịch bằng AI, soát, sửa, lồng tiếng tới cuối, không chờ duyệt bảng nhân vật
+(fen sửa bảng sau rồi bấm "Dịch lại theo bảng mới"). Tắt: fen tự dịch, hoặc bấm "Dịch bằng AI" từng video; tập đầu của
+mỗi phim chờ fen duyệt bảng nhân vật rồi mới dịch.</span></div>
 <div class="muc muc_ai"><label for="ai_tang_1">AI dịch chính</label><select id="ai_tang_1"></select><span class="gc" id="ai_dung_1"></span></div>
 <div class="muc muc_ai"><label for="ai_tang_2">AI sửa câu lỗi (quá dài, sót chữ Hán, chưa dịch)</label><select id="ai_tang_2"></select><span class="gc" id="ai_dung_2"></span></div>
 <div class="muc muc_ai"><label for="ai_du_phong">AI dự phòng (khi AI chính hết lượt / lỗi key)</label><select id="ai_du_phong"></select><span class="gc" id="ai_dung_3"></span></div>
