@@ -158,3 +158,55 @@ def test_N05_nhat_ky_sach_va_uoc_thoi_gian_theo_nhan_moi(tmp_path):
     m = MAC_DINH_GIAY_MOI_PHUT
     assert uoc_con_lai(v, {"work_dir": tmp_path}, {}) == round(10 * (m["nghe_tieng"] * 0.46 + m["gop_cau"]
                                                                      + m["xuat_can_dich"]))
+
+
+def test_N07_funasr_loi_thi_ghi_ly_do_vao_nhat_ky(tmp_path, monkeypatch):
+    """18/12: torch 2.16 làm FunASR lỗi, app im lặng chuyển sang whisper — fen không biết vì sao chậm."""
+    from vietdub import asr
+    from vietdub.core.luot1 import Luot1
+
+    def hong(w, cfg, cd=None):
+        raise AttributeError("module 'torch.jit' has no attribute 'script'")
+    monkeypatch.setattr(asr, "_funasr", hong)
+    monkeypatch.setattr(asr, "_whisper", lambda w, cfg, cd=None: [asr.AsrSeg(0.0, 2.0, "陛下臣有要事禀报")])
+    l1, wav, tm = _luot1(tmp_path)
+    dong, log = [], []
+    l1.in_ra = dong.append
+    l1._ghi_log = log.append
+    kq = l1.nghe_tieng()
+    loi = [d for d in dong if " lỗi: " in d]
+    assert len(loi) == 2, dong                                  # cả hai nguồn FunASR (HF và ModelScope)
+    assert "torch.jit" in loi[0] and "CAI_DAT.bat" in loi[0] and "thử cách khác" in loi[0]
+    assert any(x.startswith("NGHE_TIENG_LOI funasr") for x in log)
+    cd = json.loads((tm / "nghe_tieng_chan_doan.json").read_text(encoding="utf-8"))
+    assert "torch.jit" in cd["funasr (Hugging Face)"]["loi"]
+    assert "bằng whisper" in kq and "funasr (Hugging Face) lỗi" in kq, kq   # ghi chú của video nói rõ
+    assert isinstance(l1, Luot1)
+
+
+def test_N08_uoc_thoi_gian_khi_nghe_bang_whisper(tmp_path):
+    from vietdub.web_trang_chinh import GIAY_MOI_PHUT_WHISPER, MAC_DINH_GIAY_MOI_PHUT, uoc_con_lai
+    tm = tmp_path / "p"
+    tm.mkdir()
+    (tm / "kiem_tra.json").write_text(json.dumps({"duration": 1331}), encoding="utf-8")   # tập 90-100: 22 phút 11
+    for b in ("kiem_tra", "quet_chu"):
+        (tm / f"xong_{b}").write_text("1")
+    m = MAC_DINH_GIAY_MOI_PHUT
+    v = {"trang_thai": "dang_xu_ly", "thu_muc_tam": "p", "buoc": "Nghe tiếng bằng whisper — đoạn 1/3",
+         "phan_tram": 10}
+    dai = 1331 / 60
+    con = uoc_con_lai(v, {"work_dir": tmp_path}, {"nghe_tieng": 5})
+    assert con == round(dai * (GIAY_MOI_PHUT_WHISPER * 0.9 + m["gop_cau"] + m["xuat_can_dich"]))
+    assert con > 20 * 60, "whisper trên CPU: còn hơn 20 phút, không phải ~2 phút"
+
+
+def test_N09_lich_su_toc_do_bo_qua_lan_nghe_bang_whisper(tmp_path):
+    import csv
+    from vietdub.web_trang_chinh import doc_lich_su
+    p = tmp_path / "thoi_gian_cac_buoc.csv"
+    with open(p, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["NGAY", "VIDEO", "THOI_LUONG_PHIM_GIAY", "BUOC", "GIAY", "GIAY_CHO_MOI_PHUT_PHIM", "GHI_CHU"])
+        w.writerow(["2026-12-18 10:00", "a.mp4", 600, "Nghe tiếng", 60, 6, "200 câu nói (bằng funasr (ModelScope))"])
+        w.writerow(["2026-12-18 20:40", "b.mp4", 1331, "Nghe tiếng", 1460, 66, "300 câu nói (bằng whisper; ...)"])
+    assert doc_lich_su({"work_dir": tmp_path})["nghe_tieng"] == 6

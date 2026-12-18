@@ -27,6 +27,7 @@ BUOC_1 = [("kiem_tra", "Kiểm tra video"), ("quet_chu", "Quét chữ Trung"), (
 BUOC_2 = [("tao_giong", "Tạo giọng"), ("xep_giong", "Xếp lịch giọng"), ("tron_am", "Trộn âm"),
           ("phu_de", "Phụ đề"), ("ghep", "Ghép video")]
 # Khi chưa có số đo trên máy fen: giây xử lý cho mỗi phút phim (ước từ các lần chạy thử 08/12)
+GIAY_MOI_PHUT_WHISPER = 70        # nghe tiếng bằng whisper medium trên CPU (không có card NVIDIA)
 MAC_DINH_GIAY_MOI_PHUT = {"kiem_tra": 0.1, "quet_chu": 30, "nghe_tieng": 10, "gop_cau": 0.1, "xuat_can_dich": 0.1,
                           "tao_giong": 75, "xep_giong": 2, "tron_am": 1, "phu_de": 0.1, "ghep": 40}
 
@@ -120,6 +121,8 @@ def doc_lich_su(cfg: dict) -> dict[str, float]:
                     x = float(r.get("GIAY_CHO_MOI_PHUT_PHIM") or "")
                 except ValueError:
                     continue
+                if k == "nghe_tieng" and "bằng whisper" in (r.get("GHI_CHU") or ""):
+                    continue            # lần nghe bằng whisper (FunASR lỗi): không trộn vào tốc độ FunASR
                 if k and float(r.get("THOI_LUONG_PHIM_GIAY") or 0) >= 30:   # bỏ video mẫu 10 giây
                     gom.setdefault(k, []).append(x)
     except OSError:
@@ -145,6 +148,9 @@ def uoc_con_lai(v: dict, cfg: dict, lich_su: dict[str, float]) -> float | None:
         if (tm / f"xong_{k}").exists():
             continue
         moi = lich_su.get(k, MAC_DINH_GIAY_MOI_PHUT[k]) * dai
+        if k == "nghe_tieng" and "whisper" in str(v["buoc"] or "").lower():
+            # lịch sử là tốc độ FunASR; whisper trên CPU chậm hơn nhiều (máy fen 18/12: ~66 giây / phút phim)
+            moi = max(moi, GIAY_MOI_PHUT_WHISPER * dai)
         if str(v["buoc"] or "").startswith(ten):        # vd "Nghe tiếng bằng funasr — đoạn 3/72"
             moi *= max(0.0, 1 - int(v["phan_tram"] or 0) / 100)
         con += moi

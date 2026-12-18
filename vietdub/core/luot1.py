@@ -350,12 +350,14 @@ class Luot1:
                 continue
             except ImportError as ex:
                 thieu.append(f"{e}: {ex}")
+                self._bao_loi_cach_nghe(ten, ex, t0, chan_doan, am)
                 continue
             except MemoryError:
                 raise tam_thoi("nghe_tieng", "Máy hết bộ nhớ (RAM) khi nghe tiếng.",
                                "Đóng bớt chương trình đang mở; VietDub sẽ tự thử lại.")
             except Exception as ex:                   # tải mô hình lần đầu bị đứt mạng, lỗi đọc file...
                 loi.append(f"{ten}: {str(ex)[:200]}")
+                self._bao_loi_cach_nghe(ten, ex, t0, chan_doan, am)
                 continue
             chu = "".join(x.text for x in segs)
             han = len(_HAN.findall(chu))
@@ -385,7 +387,8 @@ class Luot1:
             shutil.rmtree(self.thu_muc / "nghe_tieng", ignore_errors=True)   # các đoạn tạm: đã gộp vào nghe_tieng.json
             e = ten
             self._ghi("nghe_tieng.json", [asdict(s) for s in segs])
-            hong = [f"{x} ra 0 câu" for x in rong] + [f"{x} ra chữ không phải tiếng Trung" for x in rac]
+            hong = [f"{x} ra 0 câu" for x in rong] + [f"{x} ra chữ không phải tiếng Trung" for x in rac] + \
+                   [f"{x.split(':', 1)[0]} lỗi" for x in loi + thieu]
             them = f"; {', '.join(hong)}" if hong else ""
             kenh = f"; âm thanh: {am['cach']}" if am.get("cach", "").startswith("chỉ lấy") else ""
             return f"{len(segs)} câu nói (bằng {e}{them}){kenh}"
@@ -401,6 +404,24 @@ class Luot1:
                        "'▶ Chạy tiếp'.")
 
     # --- nghe theo đoạn: phim dài có tiến độ thật, tắt ngang thì nghe tiếp, chữ rác thì đổi cách sớm ---
+    def _bao_loi_cach_nghe(self, ten: str, ex: BaseException, t0: float, chan_doan: dict, am: dict) -> None:
+        """Một cách nghe bị lỗi: ghi lý do vào Nhật ký, nhật ký của video và nghe_tieng_chan_doan.json,
+        rồi mới đổi sang cách khác (trước 2.7b lỗi bị nuốt im lặng: fen chỉ thấy app chuyển sang whisper)."""
+        day_du = f"{type(ex).__name__}: {str(ex).strip()}"
+        ly_do = day_du[:300]
+        goi_y = ""
+        if "torch.jit" in day_du or "not registered" in day_du:
+            # máy fen 18/12: torch 2.16 bỏ torch.jit.script -> FunASR không nạp được mô hình paraformer
+            goi_y = " (thường do bản torch quá mới: chạy lại CAI_DAT.bat để cài bản torch hợp)"
+        self.in_ra(f"    {ten} lỗi: {ly_do}{goi_y} — thử cách khác")
+        chan_doan[ten] = {"loi": ly_do, "giay": round(time.time() - t0, 1)}
+        chan_doan["am_thanh"] = am
+        try:
+            self._ghi("nghe_tieng_chan_doan.json", chan_doan)
+            self._ghi_log(f"NGHE_TIENG_LOI {ten} {ly_do}")
+        except Exception:
+            pass
+
     def _cac_doan_nghe(self, wav: Path) -> list[tuple[float, float]]:
         """Chia âm thanh thành các đoạn ~doan_nghe_giay; mỗi chỗ cắt chọn chỗ lặng nhất trong ±20 giây quanh mốc
         để không cắt ngang câu nói. Lưu lại để nghe tiếp (kể cả bằng cách khác) dùng đúng các đoạn cũ."""
