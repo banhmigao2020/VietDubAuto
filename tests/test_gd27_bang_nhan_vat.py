@@ -3,6 +3,8 @@
 B01–B03: tên phim từ tên file, soát xưng hô (chạy thẳng, không cần AI).
 B04–B10: bộ máy dịch với AI giả.
 B11–B12: ứng dụng chạy thật: tập đầu chờ fen duyệt bảng, trang Bảng nhân vật (cần Flask + ffmpeg).
+B13–B19: bảng trống khi dùng Claude Haiku: Claude nghĩ ít, câu trả lời bị cắt thì chia nhỏ, trả về hỏng thì nhờ AI
+dự phòng, không lập được bảng thì báo rõ (B19: nút "Lập lại bảng" trên trang, cần Flask + ffmpeg).
 """
 from __future__ import annotations
 
@@ -257,3 +259,119 @@ def test_B12_tu_dong_tron_goi_sua_bang_sau_roi_dich_lai(tao_mt, ai):
     mt.cho(lambda: "Nàng, ta có chuyện gấp." in srt.read_text(encoding="utf-8") and mt.tt(ten) == "xong", 240,
            "chưa dịch lại + lồng tiếng lại")
     assert [x["ids"] for x in ai.lan("dich")] == [[1, 2, 3, 4], [1]]
+
+
+# ======================= bảng trống khi dùng Claude Haiku =======================
+CAU_DAI = [{"id": i, "start": 2.0 * i, "end": 2.0 * i + 1.8, "zh": "此事关系重大，不可声张。"} for i in range(1, 46)]
+
+
+def _nhat_ky(tm: Path) -> str:
+    return (tm / "nhat_ky.txt").read_text(encoding="utf-8")
+
+
+def test_B13_claude_nghi_it_va_tra_loi_dai_hon(tmp_path, ai):
+    cfg, tm = _cfg(tmp_path / "goc", ai)
+    _chay(cfg, tm)
+    for x in ai.lan():
+        assert x["kieu"] == "anthropic" and x["body"]["output_config"] == {"effort": "low"}, x
+        assert x["body"]["max_tokens"] == 16000, x
+
+
+def test_B14_bang_bi_cat_vi_qua_dai_thi_chia_doi_gui_lai(tmp_path, ai):
+    from vietdub.core import bang_nhan_vat as bnv
+    cfg, tm = _cfg(tmp_path / "goc", ai)
+    (tm / "cau.json").write_text(json.dumps(CAU_DAI, ensure_ascii=False), encoding="utf-8")
+    ai.cat_khi["ho_so"] = 400                                   # 540 chữ: bị cắt; nửa 270 chữ: trả lời được
+    kq = _chay(cfg, tm)
+    assert [x["loai"] for x in ai.lan()][:3] == ["ho_so", "ho_so", "bo_sung"], ai.lan()
+    assert len(bnv.doc(cfg, "phim_thu")["nhan_vat"]) == 2
+    nk = _nhat_ky(tm)
+    assert "bị cắt vì quá dài" in nk and "chia đôi phần này" in nk
+    assert kq["token"]["claude_haiku"][1] >= 16000, "câu trả lời bị cắt vẫn tính vào chi phí"
+
+
+def test_B15_bang_tra_ve_hong_thi_nho_ai_du_phong(tmp_path, ai):
+    from vietdub.core import bang_nhan_vat as bnv
+    cfg, tm = _cfg(tmp_path / "goc", ai, {"du_phong": "gpt_luna"})
+    ai.hong[("anthropic", "ho_so")] = ["rac"]
+    kq = _chay(cfg, tm)
+    assert [(x["kieu"], x["loai"]) for x in ai.lan()][:3] == [("anthropic", "ho_so"), ("openai", "ho_so"),
+                                                              ("anthropic", "dich")], "dịch vẫn dùng AI chính"
+    assert len(bnv.doc(cfg, "phim_thu")["nhan_vat"]) == 2 and kq["da_dich"] == 4 and not kq.get("bang_trong")
+    nk = _nhat_ky(tm)
+    assert "Claude Haiku 5.5 trả về" in nk and "không đọc được" in nk and "Nhờ ChatGPT GPT-6 Luna" in nk
+
+
+def test_B16_thu_cong_khong_lap_duoc_bang_thi_bao_loi_roi_lap_lai(tmp_path, ai):
+    from vietdub.core import bang_nhan_vat as bnv
+    from vietdub.core.dich_ai import LoiAI
+    cfg, tm = _cfg(tmp_path / "goc", ai)
+    ai.hong[("anthropic", "ho_so")] = ["rac"]
+    with pytest.raises(LoiAI) as e:
+        _chay(cfg, tm, cho_duyet=True)
+    assert e.value.loai == "bang_trong" and "Không lập được bảng nhân vật" in e.value.thong_bao
+    bang = bnv.doc(cfg, "phim_thu")
+    assert bang["nhan_vat"] == [] and bang["trang_thai"] == "cho_duyet", "lưu bảng trống để trang báo 'Bảng trống'"
+    assert not (tm / "dich_ai" / "cho_duyet_bang").exists() and not ai.lan("dich")
+    # bấm 'Dịch bằng AI' lần nữa: bảng trống được lập lại (dù tập này đã có trong da_doc)
+    kq = _chay(cfg, tm, cho_duyet=True)
+    assert kq.get("cho_duyet_bang") and [x["loai"] for x in ai.lan()] == ["ho_so", "ho_so"]
+    bang = bnv.doc(cfg, "phim_thu")
+    assert len(bang["nhan_vat"]) == 2 and bang["da_doc"] == ["VD0001"] and bang["phien_ban"] == 2
+
+
+def test_B17_tron_goi_khong_lap_duoc_bang_van_dich_va_canh_bao(tmp_path, ai):
+    from vietdub.core import bang_nhan_vat as bnv
+    cfg, tm = _cfg(tmp_path / "goc", ai)
+    ai.hong[("anthropic", "ho_so")] = ["rac"]
+    kq = _chay(cfg, tm)
+    assert kq["da_dich"] == 4 and kq["bang_trong"] is True
+    assert "⚠ Không lập được bảng nhân vật" in _nhat_ky(tm) and bnv.doc(cfg, "phim_thu")["nhan_vat"] == []
+    # bảng đã duyệt (fen chủ động duyệt bảng trống) thì để nguyên, không lập lại
+    bang = bnv.doc(cfg, "phim_thu")
+    bang["trang_thai"] = "da_duyet"
+    bnv.ghi(cfg, bang)
+    (cfg["da_dich_dir"] / FILE_AI).unlink()
+    n = len(ai.lan())
+    kq = _chay(cfg, tm)
+    assert len(ai.lan()) == n and not kq.get("bang_trong")
+
+
+@pytest.mark.parametrize("ai_chinh", ["claude_haiku", "gpt_luna"])
+def test_B18_lo_dich_bi_cat_thi_chia_nho(tmp_path, ai, ai_chinh):
+    cfg, tm = _cfg(tmp_path / "goc", ai, {"tang_1": ai_chinh})
+    ai.cat_khi["dich"] = 2
+    kq = _chay(cfg, tm)
+    assert kq["da_dich"] == 4 and not kq["thieu"], kq
+    assert [x["ids"] for x in ai.lan("dich")] == [[1, 2, 3, 4], [1, 2], [3, 4]]
+    assert "Câu trả lời bị cắt vì quá dài khi dịch câu 1–4 — chia nhỏ để dịch" in _nhat_ky(tm)
+
+
+def test_B18b_lo_dich_tra_ve_hong_ghi_ly_do_roi_gui_lai(tmp_path, ai):
+    cfg, tm = _cfg(tmp_path / "goc", ai)
+    ai.hong[("anthropic", "dich")] = ["rac"]
+    kq = _chay(cfg, tm)
+    assert kq["da_dich"] == 4 and [x["ids"] for x in ai.lan("dich")] == [[1, 2, 3, 4], [1, 2, 3, 4]]
+    nk = _nhat_ky(tm)
+    assert "Lô câu 1–4: Claude Haiku 5.5 trả về" in nk and "«Xin lỗi" in nk
+
+
+@can_ffmpeg
+def test_B19_trang_bao_bang_trong_va_nut_lap_lai_bang(tao_mt, ai):
+    from test_gd25_dich_ai import _mo_app, _post
+    from test_gd3a_sua_ban_dich import _get
+    ai.hong[("anthropic", "ho_so")] = ["rac"]
+    mt, ten, v = _mo_app(tao_mt, ai, {"duyet_bang_truoc": True})
+    assert mt.bam(ten, "dich_ai", "cho_ban_dich")[0] == 200
+    v = mt.cho(lambda: (lambda x: x if x and x["trang_thai"] == "cho_ban_dich" and "Không lập được bảng" in (x["loi"] or "")
+                        else None)(mt.v(ten)), 60, "chưa báo không lập được bảng")
+    ds = json.loads(_get(mt, "/api/bang_nhan_vat")[1])["phim"]
+    assert [(p["khoa"], p["so_nhan_vat"]) for p in ds] == [("phim_thu", 0)]
+    assert "Bảng trống" in _get(mt, "/bang_nhan_vat")[1].decode("utf-8")
+    ma, kq = _post(mt, "/api/bang_nhan_vat/phim_thu", {"hanh_dong": "lap_lai"})
+    assert ma == 200 and kq["ok"] and kq["chay"] == [ten], kq
+    mt.cho(lambda: (lambda x: x if x and x["trang_thai"] == "cho_ban_dich" and "Bảng nhân vật" in x["ghi_chu"]
+                    else None)(mt.v(ten)), 60, "chưa lập lại bảng")
+    b = json.loads(_get(mt, "/api/bang_nhan_vat/phim_thu")[1])["bang"]
+    assert len(b["nhan_vat"]) == 2 and b["trang_thai"] == "cho_duyet"
+    assert [x["loai"] for x in ai.lan()] == ["ho_so", "ho_so"]

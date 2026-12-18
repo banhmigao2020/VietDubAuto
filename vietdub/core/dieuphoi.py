@@ -18,6 +18,8 @@ from . import fileops, tientrinh
 from .csdl import NHAN_TRANG_THAI, Kho
 
 log = logging.getLogger("vietdub.dieuphoi")
+CANH_BAO_BANG_TRONG = (" ⚠ Không lập được bảng nhân vật (AI trả về không đọc được) nên đã dịch không có bảng: mở "
+                       "👥 Bảng nhân vật, bấm 'Lập lại bảng', xem lại rồi 'Dịch lại theo bảng mới'.")
 
 MAC_DINH = {
     "quet_moi_giay": 5,                 # bao lâu quét thư mục Video gốc một lần
@@ -913,7 +915,8 @@ class BoDieuPhoi(threading.Thread):
         kq = self._doc_json(tm / "dich_ai" / "ket_qua.json")
         if not kq:
             return ""
-        return f" · AI: {', '.join(kq.get('ai') or [])}, chi phí ước {kq.get('chi_phi_usd', 0):.4f} USD"
+        return (f" · AI: {', '.join(kq.get('ai') or [])}, chi phí ước {kq.get('chi_phi_usd', 0):.4f} USD"
+                + (CANH_BAO_BANG_TRONG if kq.get("bang_trong") else ""))
 
     def _dung_ai(self, vid: int) -> None:
         dung = self._ai.pop(vid, None)
@@ -1019,6 +1022,8 @@ class BoDieuPhoi(threading.Thread):
                         gc += f" Còn {len(kq['thieu'])} câu AI không dịch được: fen dịch tay nốt (trang của video)."
                     if kq.get("can_xem"):
                         gc += (f" {kq['can_xem']} câu nghi sai xưng hô: đánh dấu 'Cần xem' trên trang của video.")
+                    if kq.get("bang_trong"):
+                        gc += CANH_BAO_BANG_TRONG
                 self._bd_can_xet.add(vid)
                 self.kho.cap_nhat(vid, trang_thai="cho_ban_dich", buoc="", phan_tram=0, loi="", ghi_chu=gc)
                 log.info("Xong dịch bằng AI: %s", v["ten_file"])

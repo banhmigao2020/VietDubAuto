@@ -79,7 +79,7 @@ def gan_bang_nhan_vat(app: Flask, cfg: dict, kho, bo) -> None:
         if body is None:
             return jsonify({"ok": False, "loi": "Yêu cầu không hợp lệ"}), 400
         hanh_dong = str(body.get("hanh_dong") or "luu")
-        if hanh_dong not in ("luu", "duyet", "dich_lai"):
+        if hanh_dong not in ("luu", "duyet", "dich_lai", "lap_lai"):
             return jsonify({"ok": False, "loi": "Thao tác không hợp lệ"}), 400
         with bnv.KHOA_GHI:
             try:
@@ -88,7 +88,11 @@ def gan_bang_nhan_vat(app: Flask, cfg: dict, kho, bo) -> None:
                 b = None
             if b is None:
                 return jsonify({"ok": False, "loi": "Không có bảng nhân vật này"}), 404
-            if isinstance(body.get("bang"), dict):
+            if hanh_dong == "lap_lai":                   # bảng trống / hỏng: xóa để AI lập lại từ lời thoại
+                moi = bnv.bang_moi(b.get("ten_phim") or "")
+                b.update({k: moi[k] for k in ("boi_canh", "the_loai", "thoi_dai", "nhan_vat", "xung_ho", "thuat_ngu")})
+                b.update(trang_thai="cho_duyet", da_doc=[], phien_ban=int(b.get("phien_ban") or 0) + 1)
+            elif isinstance(body.get("bang"), dict):
                 try:
                     pb = int(body.get("phien_ban"))
                 except (TypeError, ValueError):
@@ -115,6 +119,14 @@ def gan_bang_nhan_vat(app: Flask, cfg: dict, kho, bo) -> None:
                 if hanh_dong == "duyet" and x["cho_duyet"]:
                     bo.goi("dich_ai", x["id"], "cho_ban_dich")
                     kq["chay"].append(x["ten_file"])
+                elif hanh_dong == "lap_lai" and x["_tm"] is not None and x["trang_thai"] in ("xong", "cho_ban_dich"):
+                    if any((x["_tm"] / "dich_ai").glob("lo_*.json")):
+                        bo.goi("dich_lai_bang", x["id"], x["trang_thai"])
+                    elif x["trang_thai"] == "cho_ban_dich":
+                        bo.goi("dich_ai", x["id"], "cho_ban_dich")
+                    else:
+                        continue
+                    kq["chay"].append(x["ten_file"])
                 elif hanh_dong == "dich_lai" and x["trang_thai"] in ("xong", "cho_ban_dich") and x["_tm"] is not None \
                         and cau_can_dich_lai(x["_tm"], b):
                     bo.goi("dich_lai_bang", x["id"], x["trang_thai"])
@@ -132,6 +144,7 @@ TRANG = """<!doctype html><html lang="vi"><meta charset="utf-8"><title>Bảng nh
 table{border-collapse:collapse;width:100%;margin-top:8px}th,td{border-bottom:1px solid #e3e3e3;padding:4px 6px;
 text-align:left;vertical-align:top;font-size:14px}th{background:#f3f3f3}td input,td select{width:100%;box-sizing:border-box;
 font-size:14px;padding:3px}tr.moi{background:#fff7e0}.xong{color:#1b7f3a}.cho{color:#8a5a00}
+.trong{border:1px solid #e0a0a0;background:#fff3f3;border-radius:6px;padding:8px 10px;margin:10px 0}
 .chung{display:grid;grid-template-columns:120px minmax(0,600px);gap:6px;align-items:center}</style>
 <p><a href="/">← Danh sách video</a></p><h2>👥 Bảng nhân vật</h2>
 <p class="gc">Mỗi bộ phim một bảng, AI lập từ toàn bộ lời thoại tập đầu, các tập sau dùng lại. Bảng ghi giới tính và ai gọi
@@ -149,13 +162,16 @@ async function tai_ds(){const j=await (await fetch('/api/bang_nhan_vat')).json()
  if(!j.phim.length){document.getElementById('ds').innerHTML='<p>Chưa có bảng nào. Bảng được lập khi AI dịch tập đầu tiên của một bộ phim.</p>';return}
  document.getElementById('ds').innerHTML='<table><thead><tr><th>Phim</th><th>Trạng thái</th><th>Nhân vật</th><th>Cặp xưng hô</th><th>Video</th><th>Cập nhật</th></tr></thead><tbody>'+
  j.phim.map(p=>`<tr><td><a href="/bang_nhan_vat?phim=${encodeURIComponent(p.khoa)}">${e(p.ten_phim)}</a></td>
- <td>${p.trang_thai=='da_duyet'?'<span class="xong">✔ Đã duyệt</span>':'<span class="cho">Chờ fen duyệt</span>'}${p.so_cho_duyet?`<br><b>${p.so_cho_duyet} video đang chờ duyệt để dịch</b>`:''}${p.so_moi?`<br>${p.so_moi} mục mới`:''}</td>
+ <td>${p.trang_thai=='da_duyet'?'<span class="xong">✔ Đã duyệt</span>':!p.so_nhan_vat?'<span class="loi">⚠ Bảng trống</span>':'<span class="cho">Chờ fen duyệt</span>'}${p.so_cho_duyet?`<br><b>${p.so_cho_duyet} video đang chờ duyệt để dịch</b>`:''}${p.so_moi?`<br>${p.so_moi} mục mới`:''}</td>
  <td>${p.so_nhan_vat}</td><td>${p.so_cap}</td><td>${p.so_video}</td><td class="gc">${e(p.cap_nhat_luc)}</td></tr>`).join('')+'</tbody></table>'}
 function o(k,i,c,v){if(c=='gioi_tinh')return `<select data-k="${k}" data-i="${i}" data-c="${c}">${['nam','nữ','không rõ'].map(g=>`<option${g==v?' selected':''}>${g}</option>`).join('')}</select>`;
  return `<input data-k="${k}" data-i="${i}" data-c="${c}" value="${e(v)}">`}
 function ve(){const b=B;let h=`<h3>${e(b.ten_phim)} ${b.trang_thai=='da_duyet'?'<span class="xong">✔ Đã duyệt</span>':'<span class="cho">— chờ fen duyệt</span>'}</h3>
  <div class="chung"><label>Bối cảnh</label><input id="boi_canh" value="${e(b.boi_canh)}"><label>Thời đại</label><input id="thoi_dai" value="${e(b.thoi_dai)}">
  <label>Thể loại</label><input id="the_loai" value="${e((b.the_loai||[]).join(', '))}"></div>`;
+ if(!(b.nhan_vat||[]).length&&b.trang_thai!='da_duyet')h+=`<div class="trong"><b class="loi">⚠ Bảng trống</b> — AI chưa lập được bảng
+ (xem Nhật ký của video để biết lý do). Bấm nút dưới để AI đọc lại lời thoại và lập lại bảng.<br>
+ <button class="nut chinh" onclick="gui('lap_lai')">🔄 Lập lại bảng</button></div>`;
  for(const k of ['nhan_vat','xung_ho','thuat_ngu']){h+=`<h4>${TEN[k]}</h4><table><thead><tr>${COT[k].map(c=>`<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>`+
   (b[k]||[]).map((x,i)=>`<tr class="${x.moi?'moi':''}">${COT[k].map(c=>`<td>${o(k,i,c[0],x[c[0]])}</td>`).join('')}<td><button class="nut" onclick="xoa('${k}',${i})">✖</button></td></tr>`).join('')+
   `</tbody></table><button class="nut" onclick="them('${k}')">+ Thêm dòng</button>`}
@@ -175,10 +191,11 @@ function xoa(k,i){doc_form();B[k].splice(i,1);ve()}
 async function tai(){const j=await (await fetch('/api/bang_nhan_vat/'+encodeURIComponent(q))).json();
  if(!j.ok){document.getElementById('sua').innerHTML=`<p class="loi">${e(j.loi)}</p>`;return}B=j.bang;V=j.video;ve()}
 async function gui(hd){doc_form();if(hd=='dich_lai'&&!confirm('Gửi AI dịch lại các câu bị ảnh hưởng rồi lồng tiếng lại? (tốn phí AI cho số câu này)'))return;
- const body={hanh_dong:hd};if(hd!='dich_lai'){body.bang=B;body.phien_ban=B.phien_ban}
+ if(hd=='lap_lai'&&!confirm('Gửi AI đọc lại lời thoại để lập lại bảng nhân vật? (tốn ít phí AI) Bảng lập xong sẽ chờ fen duyệt; video đã làm xong được dịch lại các câu bị ảnh hưởng rồi lồng tiếng lại.'))return;
+ const body={hanh_dong:hd};if(hd=='luu'||hd=='duyet'){body.bang=B;body.phien_ban=B.phien_ban}
  const j=await (await fetch('/api/bang_nhan_vat/'+encodeURIComponent(q),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
  if(j.ok===false&&!j.chay){alert(j.loi);return}await tai();
- document.getElementById('tb').innerHTML=(hd=='luu'?'Đã lưu.':hd=='duyet'?'Đã duyệt.':'')+(j.chay&&j.chay.length?' Đã gửi AI: '+j.chay.map(e).join(', '):'')+
+ document.getElementById('tb').innerHTML=(hd=='luu'?'Đã lưu.':hd=='duyet'?'Đã duyệt.':hd=='lap_lai'?'Đã xóa bảng trống, AI đang lập lại.':'')+(j.chay&&j.chay.length?' Đã gửi AI: '+j.chay.map(e).join(', '):'')+
  (j.loi&&j.loi.length?'<br><span class="loi">'+j.loi.map(e).join('<br>')+'</span>':'')}
 if(q){tai()}else{tai_ds()}
 </script></html>"""
