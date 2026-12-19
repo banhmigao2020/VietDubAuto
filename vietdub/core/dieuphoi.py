@@ -52,7 +52,7 @@ DUOC_PHEP = {
                                                     # bị ảnh hưởng, rồi lồng tiếng lại (trang Bảng nhân vật)
     "dung_ai": {"dang_dich_ai"},
     "don_dep": {"xong"},
-    "an_khoi_ds": {"xong", "loi_can_xem"},          # 11/12: ẩn khỏi danh sách (dọn luôn dữ liệu tạm); video lỗi
+    "an_khoi_ds": {"xong", "loi_can_xem", "da_loai_bo"},  # 11/12: ẩn khỏi danh sách (dọn luôn dữ liệu tạm); 18/12: + đã loại bỏ; video lỗi
                                                     # chỉ khi file gốc đã không còn trong Video gốc
     "sua_quet_chu": {"xong"},                       # 10/12: quét lại phút hỏng (logo...), giữ bản dịch + giọng cũ
 }
@@ -913,8 +913,8 @@ class BoDieuPhoi(threading.Thread):
                           ghi_chu="", buoc="", phan_tram=0, thu_lai_luc=None, da_don=0, ten_trong_da_xu_ly="")
 
     def _lenh_an_khoi_ds(self, v: dict):
-        """Ẩn video đã xong khỏi danh sách + dọn dữ liệu tạm. Không đụng video thành phẩm, video gốc trong _da_xu_ly.
-        Dòng vẫn giữ trong csdl (mã VD không dùng lại); thả lại video vào Video gốc thì hiện lại.
+        """Ẩn video đã xong / đã loại bỏ khỏi danh sách + dọn dữ liệu tạm. Không đụng video thành phẩm, video gốc trong
+        _da_xu_ly / _da_loai_bo. Dòng vẫn giữ trong csdl (mã VD không dùng lại); thả lại video vào Video gốc thì hiện lại.
         Video lỗi: chỉ khi file gốc đã không còn trong Video gốc (vd fen đổi tên phim mới trùng tên)."""
         if v["trang_thai"] == "loi_can_xem" and (self.goc / v["ten_file"]).exists():
             raise LoiThaoTac("File gốc vẫn còn trong Video gốc — dùng 'Loại bỏ' thay vì ẩn.", 409)

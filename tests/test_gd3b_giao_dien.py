@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -231,3 +232,38 @@ def test_H10_phim_moi_trung_ten_khi_goc_cu_da_bi_chuyen_di(tao_mt):
     ten2 = f"{p.stem} (2){p.suffix}"
     mt.cho(lambda: mt.v(ten2) is not None, 30, "phim mới trùng tên phải thành video mới '(2)'")
     assert mt.tt(ten) == "xong"
+
+
+def test_H08_an_video_da_loai_bo_khoi_danh_sach(mt):
+    """Fen hỏi 18/12: xóa video "Đã loại bỏ" khỏi danh sách. Nút ẩn từng video + nút ẩn hàng loạt cũng ẩn video đã
+    loại bỏ; video gốc trong _da_loai_bo giữ nguyên; kéo video về Video gốc thì hiện lại và làm lại từ đầu."""
+    mt.mo()
+    mt.tha("Đang chạy.mp4", giay_moi_buoc=3)          # giữ hàng chờ để hai video sau còn ở "cho"
+    mt.cho_tt("Đang chạy.mp4", "dang_xu_ly", 15)
+    for ten in ("Bỏ một.mp4", "Bỏ hai.mp4"):
+        mt.tha(ten, giay_moi_buoc=0.1)
+        mt.cho_tt(ten, "cho", 10)
+        ma, kq = mt.bam(ten, "loai_bo", "cho")
+        assert ma == 200, kq
+        mt.cho_tt(ten, "da_loai_bo", 10)
+    assert [n["ma"] for n in mt.v("Bỏ một.mp4")["nut"]] == ["dua_lai", "an_khoi_ds"]
+    # ẩn từng video
+    ma, kq = mt.bam("Bỏ một.mp4", "an_khoi_ds", "da_loai_bo")
+    assert ma == 200, kq
+    assert mt.v("Bỏ một.mp4") is None and mt.v("Bỏ hai.mp4") is not None
+    assert json.loads(_get(mt, "/api/video")[1])["so_an"] == 1
+    # ẩn hàng loạt: chỉ còn video đã loại bỏ chưa ẩn; video đang chạy không bị đụng
+    ma, kq = _post(mt, "/api/an_tat_ca_xong", {})
+    assert ma == 200 and kq["ok"] and kq["da_an"] == 1, kq
+    assert mt.v("Bỏ hai.mp4") is None and mt.v("Đang chạy.mp4") is not None
+    assert json.loads(_get(mt, "/api/video")[1])["so_an"] == 2
+    cat = mt.vgoc / "_da_loai_bo"
+    assert (cat / "Bỏ một.mp4").exists() and (cat / "Bỏ hai.mp4").exists(), "không được đụng video gốc đã cất"
+    # kéo về Video gốc -> hiện lại, chạy lại từ đầu tới xong
+    os.replace(cat / "Bỏ một.mp4", mt.vgoc / "Bỏ một.mp4")
+    mt.cho(lambda: mt.v("Bỏ một.mp4") is not None, 30, "kéo video về Video gốc phải hiện lại")
+    assert "thả lại" in mt.v("Bỏ một.mp4")["ghi_chu"]
+    mt.cho_tt("Bỏ một.mp4", "xong", 120)
+    assert json.loads(_get(mt, "/api/video")[1])["so_an"] == 1
+    trang = _get(mt, "/")[1].decode("utf-8")
+    assert "Ẩn mọi video đã xong / đã loại bỏ" in trang and "an_loai_bo:" in trang
