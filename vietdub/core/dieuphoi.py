@@ -228,6 +228,20 @@ class BoDieuPhoi(threading.Thread):
         ds = [v["vi_tri"] for v in self.kho.tat_ca_ghi() if v["vi_tri"] is not None]
         return max(ds) if ds else 0.0
 
+    def _vi_tri_truoc_video_moi(self, vid: int) -> float:
+        """19/12: video vừa nhận đủ bản dịch được lồng tiếng TRƯỚC các video chưa quét (video mới), sau các video đã
+        dịch xong trước nó (ai dịch xong trước thì lồng tiếng trước). Video mới = trong hàng chờ, chưa có bản dịch
+        nhận vào (không có ban_dich_nhan.json). Không có video mới thì về cuối hàng như cũ."""
+        cho = sorted((v for v in self.kho.tat_ca_ghi()
+                      if v["trang_thai"] == "cho" and v["vi_tri"] is not None and v["id"] != vid),
+                     key=lambda v: (v["vi_tri"], v["id"]))
+        for i, v in enumerate(cho):
+            if not (self._thu_muc_cua(v) / "ban_dich_nhan.json").exists():
+                if i == 0:
+                    return v["vi_tri"] - 1
+                return (cho[i - 1]["vi_tri"] + v["vi_tri"]) / 2
+        return self._vi_tri_cuoi() + 1
+
     def _thu_muc_cua(self, v: dict) -> Path:
         return self.tam / v["thu_muc_tam"]
 
@@ -622,7 +636,7 @@ class BoDieuPhoi(threading.Thread):
             cb = f", {len(kt['canh_bao'])} cảnh báo" if kt["canh_bao"] else ""
             cb += f", bỏ {len(kt['bo'])} câu ghi [BỎ]" if kt.get("bo") else ""
             self._dung_ai(vid)
-            self.kho.cap_nhat(vid, trang_thai="cho", vi_tri=self._vi_tri_cuoi() + 1, so_lan_thu=0, loi="",
+            self.kho.cap_nhat(vid, trang_thai="cho", vi_tri=self._vi_tri_truoc_video_moi(vid), so_lan_thu=0, loi="",
                               buoc="", phan_tram=0,
                               ghi_chu=f"Đã nhận đủ bản dịch ({len(cau)} câu{cb}){self._tom_tat_ai(tm, nhan)} — chờ "
                                       "lồng tiếng")
