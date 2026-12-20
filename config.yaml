@@ -79,6 +79,7 @@ tts:
 dub:
   bed: "duck"                    # duck = hạ tiếng gốc khi có thoại | separate = tách nhạc nền (audio-separator) | none
   duck_db: -17                   # hạ bao nhiêu dB ở đoạn có thoại gốc
+  goc_db: -18                    # VietDubAuto: tiếng gốc nhỏ ĐỀU cả video ở mức này (dB), dưới giọng thuyết minh
   voice_gain_db: 0
 
 # ---- Giai đoạn 5: phụ đề che đè ----
