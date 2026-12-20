@@ -78,8 +78,9 @@ def xuat(cau: list[dict], ten_video: str, ma: str, thu_muc_ra: Path, cfg: dict, 
     vang = PatternFill("solid", fgColor="FFF2CC")
     for c in ws[1]:
         c.font = dam
+    from .bang_cau import NGHI_WM_GHI_CHU
     for h in hang:
-        ws.append([h[0], h[1], h[2], h[3], None, h[4] or None])
+        ws.append([h[0], h[1], h[2], h[3], "[BỎ]" if h[4] == NGHI_WM_GHI_CHU else None, h[4] or None])
         ws.cell(ws.max_row, 5).fill = vang
     for cot, rong in zip("ABCDEF", (7, 14, 46, 10, 52, 20)):
         ws.column_dimensions[cot].width = rong
@@ -130,7 +131,8 @@ def xuat(cau: list[dict], ten_video: str, ma: str, thu_muc_ra: Path, cfg: dict, 
         phan = hang[k * moi_phan:(k + 1) * moi_phan]
         dong += ["", f"===== PHẦN {k + 1}/{so_phan} (câu {phan[0][0]}–{phan[-1][0]}) =====",
                  "ID | TIẾNG TRUNG | SỐ TIẾNG TỐI ĐA"]
-        dong += [f"{h[0]} | {h[2]} | {h[3]}" for h in phan]
+        dong += [f"{h[0]} | {h[2]} | {h[3]}" + (" | NGHI WATERMARK — không phải lời thoại thì ghi [BỎ]"
+                                               if h[4] == NGHI_WM_GHI_CHU else "") for h in phan]
     txt = thu_muc_ra / f"{goc}.txt"
     tam = thu_muc_ra / f"{goc}.txt.dang_ghi"
     tam.write_text("\n".join(dong) + "\n", encoding="utf-8-sig")

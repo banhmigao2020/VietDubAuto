@@ -525,6 +525,8 @@ class Luot1:
         co_moc_noi = sum(1 for l in lines if l.speak_start is not None)
         logo = f"; chữ logo tự tìm thấy: {', '.join(tk['logo_tu_tim'])}" if tk.get("logo_tu_tim") else ""
         bo_sua = [f"{v} {k}" for k, v in (("câu chỉ có chữ cần bỏ (watermark)", tk.get("bo_chu_can_bo")),
+                                       ("câu nghi watermark (chữ ngắn, không ai nói — đã ghi [BỎ])",
+                                        tk.get("nghi_watermark")),
                                        ("câu đã cắt chữ cần bỏ", tk.get("cat_chu_can_bo")),
                                        ("câu nghe được trùng chữ trên hình (không thêm)", tk.get("bo_nghe_trung")),
                                        ("lần gộp chữ nhấp nháy", tk.get("gop_chu_nhap_nhay")),
@@ -554,4 +556,25 @@ class Luot1:
             raise can_xem("xuat_can_dich", f"Không ghi được file vào '{self.thu_muc_xuat}' ({e}).",
                           "Kiểm tra ổ đĩa còn chỗ trống và thư mục không bị khóa.")
         self._ghi("xuat_can_dich.json", kq)
-        return f"{kq['so_cau']} câu → {Path(kq['xlsx']).name}"
+        nghi = self._ghi_bo_nghi_watermark(cau)
+        return f"{kq['so_cau']} câu → {Path(kq['xlsx']).name}" + (f"; {nghi} câu nghi watermark đã ghi [BỎ]" if nghi else "")
+
+    def _ghi_bo_nghi_watermark(self, cau: list[dict]) -> int:
+        """20/12: câu nghi watermark được ghi sẵn [BỎ] vào bản dịch đã nhận (AI không dịch lại, không lồng tiếng). Câu đã
+        có bản dịch thì giữ nguyên. Fen xóa [BỎ] ở trang sửa bản dịch (hoặc dịch câu đó trong file Excel) là dùng lại."""
+        from .bang_cau import NGHI_WM_FILE, NGHI_WM_GHI_CHU
+        ids = [str(c["id"]) for c in cau if c.get("note") == NGHI_WM_GHI_CHU]
+        if not ids:
+            return 0
+        f = self.thu_muc / "ban_dich_nhan.json"
+        nhan = self._doc(f, {}) or {}
+        nhan.setdefault("cau", {})
+        nhan.setdefault("file", {})
+        n = 0
+        for i in ids:
+            if not str((nhan["cau"].get(i) or {}).get("vi", "")).strip():
+                nhan["cau"][i] = {"vi": "[BỎ]", "file": NGHI_WM_FILE}
+                n += 1
+        if n:
+            ghi_nguyen_tu(f, json.dumps(nhan, ensure_ascii=False))
+        return n
