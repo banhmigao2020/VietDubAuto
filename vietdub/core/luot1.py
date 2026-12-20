@@ -317,16 +317,17 @@ class Luot1:
             return f"0 câu nói — CẢNH BÁO: âm thanh của video gần như im lặng ({to} dB), không có gì để nghe"
         if am.get("cach", "").startswith("chỉ lấy"):
             self.in_ra(f"    Âm thanh: {am['cach']}")
-        # Các cách nghe, theo thứ tự. Cách đã nghe ĐÚNG lần trước (ra chữ Hán) được thử đầu tiên.
+        # Các cách nghe, theo thứ tự: FunASR trước (nhanh hơn), whisper chỉ dự phòng cho video mà FunASR hỏng.
+        # Nguồn tải FunASR đã nghe ĐÚNG lần trước (ra chữ Hán) được thử đầu tiên. 20/12: không còn nhớ whisper là
+        # "cách tốt" — trước đây FunASR lỗi một lần (torch 18/12) là mọi video sau đều nghe bằng whisper trước.
         hub = str(a.get("hub", "hf"))
-        cach_cac = [("funasr", hub), ("funasr", "ms" if hub != "ms" else "hf"), ("whisper", "")]
-        if dong_co == "whisper":
-            cach_cac = [cach_cac[2], cach_cac[0], cach_cac[1]]
         f_tot = self.cfg["work_dir"] / "nghe_tieng_cach_tot.json"
         tot = self._doc(f_tot, {})
-        if tot.get("dong_co"):
-            k = (tot["dong_co"], tot.get("hub", ""))
-            cach_cac = [k] + [c for c in cach_cac if c != k]
+        if tot.get("dong_co") == "funasr" and tot.get("hub") in ("hf", "ms"):
+            hub = tot["hub"]
+        cach_cac = [("funasr", hub), ("funasr", "ms" if hub != "ms" else "hf"), ("whisper", "")]
+        if dong_co == "whisper":                       # fen tự chọn whisper ở Cài đặt
+            cach_cac = [cach_cac[2], cach_cac[0], cach_cac[1]]
         thieu, loi, rong, rac, chan_doan = [], [], [], [], {}
         for e, h in cach_cac:
             ten = f"{e}" + (f" ({'Hugging Face' if h == 'hf' else 'ModelScope'})" if e == "funasr" else "")
@@ -379,10 +380,11 @@ class Luot1:
                 self.in_ra(f"    {ten} nghe ra chữ không phải tiếng Trung ('{chu[:40]}') — thử cách khác")
                 self._tien_do("nghe_tieng", 50)
                 continue
-            try:
-                ghi_nguyen_tu(f_tot, json.dumps({"dong_co": e, "hub": h, "luc": time.strftime("%d/%m/%Y %H:%M")}))
-            except OSError:
-                pass
+            if e == "funasr":                          # chỉ nhớ nguồn tải FunASR đúng; whisper không được nhớ
+                try:
+                    ghi_nguyen_tu(f_tot, json.dumps({"dong_co": e, "hub": h, "luc": time.strftime("%d/%m/%Y %H:%M")}))
+                except OSError:
+                    pass
             m_asr.bo_mo_hinh()
             shutil.rmtree(self.thu_muc / "nghe_tieng", ignore_errors=True)   # các đoạn tạm: đã gộp vào nghe_tieng.json
             e = ten
