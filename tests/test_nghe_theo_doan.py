@@ -139,7 +139,7 @@ def test_N04_doan_dau_ra_chu_rac_doi_cach_ngay(tmp_path, monkeypatch):
     assert "bằng whisper" in kq and "ra chữ không phải tiếng Trung" in kq, kq
     cd = json.loads((tm / "nghe_tieng_chan_doan.json").read_text(encoding="utf-8"))
     assert cd["funasr (Hugging Face)"]["dung_som"] is True
-    assert json.loads((tm.parent / "nghe_tieng_cach_tot.json").read_text())["dong_co"] == "whisper"
+    assert not (tm.parent / "nghe_tieng_cach_tot.json").exists(), "20/12: whisper không được nhớ là cách tốt"
 
 
 def test_N05_nhat_ky_sach_va_uoc_thoi_gian_theo_nhan_moi(tmp_path):
@@ -210,3 +210,25 @@ def test_N09_lich_su_toc_do_bo_qua_lan_nghe_bang_whisper(tmp_path):
         w.writerow(["2026-12-18 10:00", "a.mp4", 600, "Nghe tiếng", 60, 6, "200 câu nói (bằng funasr (ModelScope))"])
         w.writerow(["2026-12-18 20:40", "b.mp4", 1331, "Nghe tiếng", 1460, 66, "300 câu nói (bằng whisper; ...)"])
     assert doc_lich_su({"work_dir": tmp_path})["nghe_tieng"] == 6
+
+
+def test_N06_luon_thu_funasr_truoc_du_lan_truoc_nghe_bang_whisper(tmp_path, monkeypatch):
+    """Fen hỏi 20/12: sao nghe bằng whisper? Máy fen còn file nhớ whisper từ lần FunASR lỗi torch 18/12, nên mọi video
+    sau đều nghe whisper trước. Từ nay FunASR luôn được thử trước; file nhớ cũ ghi whisper thì bỏ qua."""
+    from vietdub import asr
+    goi = []
+
+    def fun(w, cfg, cd=None):
+        goi.append("funasr_" + cfg["asr"]["hub"])
+        return [asr.AsrSeg(0.0, 2.0, "陛下臣有要事禀报")]
+
+    def whisper(w, cfg, cd=None):
+        goi.append("whisper")
+        return [asr.AsrSeg(0.0, 2.0, "陛下臣有要事禀报")]
+    monkeypatch.setattr(asr, "_funasr", fun)
+    monkeypatch.setattr(asr, "_whisper", whisper)
+    l1, wav, tm = _luot1(tmp_path)
+    (tm.parent / "nghe_tieng_cach_tot.json").write_text(json.dumps({"dong_co": "whisper", "hub": ""}), encoding="utf-8")
+    kq = l1.nghe_tieng()
+    assert "bằng funasr" in kq and "whisper" not in goi, (kq, goi)
+    assert json.loads((tm.parent / "nghe_tieng_cach_tot.json").read_text())["dong_co"] == "funasr"
