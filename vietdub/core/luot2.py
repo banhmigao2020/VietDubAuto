@@ -6,7 +6,6 @@ Trộn âm, phụ đề, ghép video làm lại cả bước (nhanh, an toàn h�
 """
 from __future__ import annotations
 
-import bisect
 import hashlib
 import json
 import math
@@ -238,7 +237,8 @@ class Luot2(Luot1):
 
     # ---------------- 3. trộn âm ----------------
     def tron_am(self) -> str:
-        """Tiếng gốc (giữ nguyên 2 kênh — kể cả phim đảo sóng âm một kênh) hạ nhỏ ở đoạn có thoại + rãnh giọng Việt."""
+        """Tiếng gốc (giữ nguyên 2 kênh — kể cả phim đảo sóng âm một kênh) hạ ĐỀU cả video xuống dub.goc_db + rãnh giọng
+        Việt. 20/12 (fen duyệt): bỏ cách chỉ hạ ở đoạn có thoại — hết câu thoại tiếng gốc to vọt lên, khó chịu khi xem."""
         info = self._info()
         tong = float(info["duration"])
         from .xep_giong import SR, _GhiAm
@@ -249,21 +249,9 @@ class Luot2(Luot1):
         ra = self.thu_muc / "am_thanh_tron.pcm"
         tam = self.thu_muc / "am_thanh_tron.pcm.dang_ghi"
         dc = self.cfg.get("dub") or {}
-        ha = 10 ** (float(dc.get("duck_db", -17.0)) / 20)
-        dem = float(dc.get("pad", 0.15))
-        cua_so = []
-        for c in self._cau():
-            if c.get("zh") and not c.get("bo") and (c.get("vi") or c.get("speak_start") is not None):
-                a = c["speak_start"] if c.get("speak_start") is not None else c["start"]
-                b = c["speak_end"] if c.get("speak_end") is not None else c["end"]
-                cua_so.append((max(0.0, a - dem), b + dem))
-        for v in self._doc(self.thu_muc / "lich.json", []):
-            if v["dai"] > 0:
-                cua_so.append((max(0.0, v["bat_dau"] - dem), v["bat_dau"] + v["dai"] + dem))
+        goc_db = float(dc.get("goc_db", -18.0))
+        ha = 10 ** (goc_db / 20)
         n = int(math.ceil(tong * SR))
-        cua_so.sort()
-        dau = [a for a, _ in cua_so]
-        dai_nhat = max((z - a for a, z in cua_so), default=0.0)
         # đọc từng khối, không nạp cả rãnh vào RAM
         if ranh.exists():
             giong_f = open(ranh, "rb")
@@ -279,7 +267,6 @@ class Luot2(Luot1):
                                     "-vn", "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"], stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=_KHONG_CUA_SO)
         khoi = SR * 30
-        min_k = np.ones(int(0.1 * SR), dtype=np.float32) / int(0.1 * SR)
         w = _GhiAm(tam, 2, n, False)
         try:
             for b0 in range(0, n, khoi):
@@ -294,16 +281,7 @@ class Luot2(Luot1):
                     nen = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2) if raw else np.zeros((0, 2))
                     if nen.shape[0] < m:
                         nen = np.vstack([nen, np.zeros((m - nen.shape[0], 2), np.float32)])
-                    bao = np.ones(m + 2 * min_k.size, dtype=np.float32)
-                    # chỉ xét các đoạn thoại chạm khối này (phim dài có hàng chục nghìn đoạn)
-                    lo = bisect.bisect_left(dau, (b0 - min_k.size) / SR - dai_nhat - 1)
-                    hi = bisect.bisect_right(dau, (b1 + min_k.size) / SR + 1)
-                    for a, z in cua_so[lo:hi]:
-                        i0, i1 = int(a * SR) - b0 + min_k.size, int(z * SR) - b0 + min_k.size
-                        if i1 > 0 and i0 < bao.size:
-                            bao[max(0, i0):max(0, i1)] = ha
-                    bao = _trung_binh_truot(bao, min_k.size)[min_k.size:min_k.size + m]
-                    tron += nen * bao[:, None]
+                    tron += nen * ha
                 dinh = float(np.max(np.abs(tron))) if m else 0.0
                 if dinh > 0.97:                              # chống méo khi cộng giọng + tiếng nền
                     tron = np.tanh(tron * 0.9) / np.tanh(0.9) * 0.97
@@ -318,7 +296,7 @@ class Luot2(Luot1):
                 doc.kill()
                 doc.wait()
         tam.replace(ra)
-        return f"hạ tiếng gốc {dc.get('duck_db', -17.0)} dB ở {len(cua_so)} đoạn có thoại"
+        return f"tiếng gốc {goc_db:g} dB cả video"
 
     # ---------------- 4. phụ đề ----------------
     def phu_de(self) -> str:

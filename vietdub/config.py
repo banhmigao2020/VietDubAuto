@@ -52,7 +52,7 @@ DEFAULTS = {
     "xep_giong": {"khoang_cach": 0.15, "muon_truoc": 0.2, "tang_toc_toi_da": 1.5, "giam_dan": 0.15,
                   "canh_bao_tang_toc": 1.2, "khoang_cach_toi_thieu": 0.03,
                   "rut_gon_ai": True},       # câu vẫn bị cắt đuôi -> nhờ AI rút gọn (nếu đã cài AI dịch)
-    "dub": {"bed": "duck", "duck_db": -17.0, "voice_gain_db": 0.0, "pad": 0.15, "min_gap": 0.12,
+    "dub": {"bed": "duck", "duck_db": -17.0, "goc_db": -18.0, "voice_gain_db": 0.0, "pad": 0.15, "min_gap": 0.12,
             "separator_model": "UVR-MDX-NET-Inst_HQ_3.onnx"},
 }
 
