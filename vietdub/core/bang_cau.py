@@ -24,6 +24,11 @@ from ..script_io import Line
 _DAU = re.compile(r"[\s，。！？、；：,.!?;:“”\"'‘’（）()《》…—\-·~～]+")
 _HAN = re.compile(r"[㐀-鿿]")
 LE = 0.5            # mốc nói được phép lệch ra ngoài cửa sổ chữ tối đa chừng này giây
+# 20/12: chữ trên hình NGẮN (≤ 4 chữ Hán) mà lúc đó không ai nói -> nghi watermark (vd '墨色' hiện 1 giây ngay dòng phụ
+# đề, lọt bộ lọc logo). Tự ghi [BỎ] (không lồng tiếng); là thoại thật thì fen xóa [BỎ] rồi dịch.
+NGHI_WM_CHU = 4
+NGHI_WM_GHI_CHU = "Nghi chữ watermark (có chữ trên hình nhưng không ai nói) — đã ghi [BỎ]; là thoại thật thì xóa [BỎ] rồi dịch"
+NGHI_WM_FILE = "_tu_dong_nghi_watermark"
 
 
 def _chuan(t: str) -> str:
@@ -161,6 +166,14 @@ def gop_cau(ocr: list[OcrSeg], asr: list[AsrSeg], cfg: dict, thong_ke: dict | No
         if ln.speak_end - ln.speak_start < 0.2:
             ln.speak_start = ln.speak_end = None
 
+    # 2b) nghi watermark: chữ ngắn trên hình mà không ai nói. Chỉ xét khi bước nghe tiếng có chạy (≥ 5 câu nghe được),
+    #     không thì câu nào cũng "không ai nói".
+    if len(asr) >= 5:
+        for ln in lines:
+            if ln.speak_start is None and 1 <= len(_HAN.findall(ln.zh)) <= NGHI_WM_CHU:
+                ln.note = NGHI_WM_GHI_CHU
+                tk["nghi_watermark"] = tk.get("nghi_watermark", 0) + 1
+
     # 3) câu chỉ nghe được (không có chữ trên hình): chỉ thêm khi KHÔNG trùng giờ / nội dung với câu chữ nào
     them = 0
     for k, a in enumerate(asr):
@@ -217,17 +230,17 @@ def toc_do_giong(cfg: dict) -> tuple[float, str]:
 
 def so_tieng_toi_da(cau: dict, cfg: dict, toc_do: float | None = None) -> int:
     """làm tròn xuống(thời lượng nói × tốc độ giọng × 1,1) — mục 9.2.
-    Thời lượng nói = mốc NÓI (nghe tiếng). Chưa có mốc nói thì ƯỚC theo số chữ Hán (lời thoại phim Trung ~4 chữ/giây),
-    không lấy cả lúc chữ hiện trên hình (bản 2.2a làm vậy: '不能去' 3 chữ mà cho 9 tiếng).
-    Luôn kẹp trong cửa sổ chữ: không bao giờ dài hơn lúc chữ hiện."""
+    Thời lượng nói = số LỚN HƠN giữa mốc NÓI (nghe tiếng) và thời gian ƯỚC theo số chữ Hán (lời thoại phim Trung
+    ~4 chữ/giây). 20/12: máy nghe nhiều khi chỉ bắt được mẩu 0,3 giây -> câu 8 chữ Trung chỉ được 2 tiếng, AI dịch
+    cụt nghĩa ('今夜就搬去庄子上' -> 'Dọn trang'). Không lấy cả lúc chữ hiện trên hình (bản 2.2a làm vậy: '不能去'
+    3 chữ mà cho 9 tiếng). Luôn kẹp trong cửa sổ chữ: không bao giờ dài hơn lúc chữ hiện."""
     l1 = cfg["luot_1"]
     toc_do = toc_do or toc_do_giong(cfg)[0]
     cua_so = max(0.3, cau["end"] - cau["start"])
+    han = len(_HAN.findall(cau.get("zh") or "")) or len(_chuan(cau.get("zh") or ""))
+    dai = han / float(l1.get("toc_do_tieng_trung", 4.0))
     if cau.get("speak_start") is not None and cau.get("speak_end") is not None:
-        dai = cau["speak_end"] - cau["speak_start"]
-    else:
-        han = len(_HAN.findall(cau.get("zh") or "")) or len(_chuan(cau.get("zh") or ""))
-        dai = han / float(l1.get("toc_do_tieng_trung", 4.0))
+        dai = max(dai, cau["speak_end"] - cau["speak_start"])
     dai = min(max(dai, 0.3), cua_so)
     return max(2, math.floor(dai * toc_do * float(l1["he_so_so_tieng"])))
 
