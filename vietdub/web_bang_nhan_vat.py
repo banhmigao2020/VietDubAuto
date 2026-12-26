@@ -154,7 +154,7 @@ vừa thêm từ tập sau.</p>
 <script>
 const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const q=new URLSearchParams(location.search).get('phim');let B=null,V=[];
-const COT={nhan_vat:[['ten_trung','Tên tiếng Trung'],['ten_han_viet','Tên Hán-Việt'],['gioi_tinh','Giới tính'],['than_phan','Thân phận'],['quan_he','Quan hệ']],
+const COT={nhan_vat:[['ten_trung','Tên tiếng Trung'],['ten_han_viet','Tên Hán-Việt'],['ten_goi_khac','Tên gọi khác (chữ Trung)'],['gioi_tinh','Giới tính'],['than_phan','Thân phận'],['quan_he','Quan hệ']],
  xung_ho:[['nguoi_noi','Người nói'],['nguoi_nghe','Người nghe'],['tu_xung','Tự xưng'],['goi_doi_phuong','Gọi người nghe là']],
  thuat_ngu:[['zh','Tiếng Trung'],['vi','Dịch là']]};
 const TEN={nhan_vat:'Nhân vật',xung_ho:'Ai gọi ai thế nào',thuat_ngu:'Thuật ngữ, tên riêng'};

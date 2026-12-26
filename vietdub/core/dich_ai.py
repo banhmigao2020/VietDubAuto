@@ -92,13 +92,15 @@ Chưa dịch câu nào.
 1. boi_canh: "hiện đại" | "cổ trang" | "dân quốc" | "xuyên không" | "khác".
 2. the_loai: chọn từ [cung đình, gia đấu, quyền thần, giang hồ, tiên hiệp, trùng sinh, ngôn tình, gia đình, hình sự, hài, khác]; được chọn nhiều.
 3. thoi_dai: triều đại/thời kỳ + BẰNG CHỨNG là từ ngữ trong lời thoại hoặc tên phim (vd 官家 → Tống). Không đủ bằng chứng thì ghi "không rõ", không được đoán.
-4. nhan_vat: [{ten_trung, ten_han_viet, gioi_tinh, than_phan, quan_he}]. ten_han_viet BẮT BUỘC là âm Hán-Việt viết hoa
-   từng chữ (vd 陈长命 → Trần Trường Mệnh, 李都督 → Lý đô đốc). TUYỆT ĐỐI không dùng phiên âm pinyin.
+4. nhan_vat: [{ten_trung, ten_han_viet, ten_goi_khac, gioi_tinh, than_phan, quan_he}]. ten_han_viet BẮT BUỘC là âm
+   Hán-Việt viết hoa từng chữ (vd 陈长命 → Trần Trường Mệnh, 李都督 → Lý đô đốc). TUYỆT ĐỐI không dùng phiên âm pinyin.
+   ten_goi_khac: các cách người khác gọi nhân vật này bằng CHỮ TRUNG đúng như trong lời thoại, cách nhau bởi dấu phẩy
+   (vd "王爷, 殿下, 沈郎"); chỉ ghi cách gọi dùng riêng cho người này, không ghi từ chung cho nhiều người.
    gioi_tinh: "nam" | "nữ" | "không rõ" — xét KỸ bằng chứng: 她/他 trong lời thoại, cách người khác gọi (姐/妹/姑娘/
    小姐/夫人/娘子 → nữ; 哥/兄/公子/少爷/夫君/相公 → nam), chức tước (公主, 皇后 → nữ; 王爷, 皇上 → nam). Không chắc
    thì ghi "không rõ", không được đoán. quan_he: quan hệ với nhân vật khác (vd "con gái của Lý Thừa tướng").
 5. xung_ho: [{nguoi_noi, nguoi_nghe, tu_xung, goi_doi_phuong}] — mọi cặp nhân vật có nói chuyện với nhau; nguoi_noi /
-   nguoi_nghe ghi đúng ten_han_viet; tu_xung / goi_doi_phuong viết bằng tiếng Việt, theo quy tắc xưng hô bên dưới,
+   nguoi_nghe ghi đúng ten_han_viet (tên Việt, KHÔNG ghi chữ Hán); tu_xung / goi_doi_phuong viết bằng tiếng Việt, theo quy tắc xưng hô bên dưới,
    khớp giới tính và vai vế (người nghe là nữ thì không gọi anh / huynh / chàng...).
 6. thuat_ngu: [{zh, vi}] — địa danh, chức tước, môn phái... dùng cách gọi Hán-Việt quen thuộc (vd 锦衣卫 → Cẩm Y Vệ).
 QUY TẮC XƯNG HÔ: phim cổ trang giữ Hán-Việt cho tước vị, chức quan và xưng hô cung đình / quan trường đúng triều đại
@@ -110,9 +112,10 @@ PROMPT_BO_SUNG = """Bạn là trưởng nhóm biên dịch phim Trung Quốc san
 Đã có BẢNG NHÂN VẬT HIỆN CÓ của phim (bên dưới). Đọc tiếp phần lời thoại tiếng Trung và tìm những gì bảng CHƯA có.
 Chưa dịch câu nào. KHÔNG sửa, không lặp lại mục đã có trong bảng.
 Trả về JSON {"nhan_vat": [...], "xung_ho": [...], "thuat_ngu": [...]} — chỉ các mục MỚI, cùng cấu trúc với bảng:
-nhan_vat {ten_trung, ten_han_viet (âm Hán-Việt, không pinyin), gioi_tinh ("nam" | "nữ" | "không rõ", xét 她/他 và
-cách người khác gọi, không chắc thì "không rõ"), than_phan, quan_he}; xung_ho {nguoi_noi, nguoi_nghe, tu_xung,
-goi_doi_phuong} khớp giới tính và vai vế; thuat_ngu {zh, vi}. Không có gì mới thì trả các danh sách rỗng.
+nhan_vat {ten_trung, ten_han_viet (âm Hán-Việt, không pinyin), ten_goi_khac (các cách người khác gọi người này bằng
+chữ Trung đúng như lời thoại, cách nhau dấu phẩy), gioi_tinh ("nam" | "nữ" | "không rõ", xét 她/他 và cách người khác
+gọi, không chắc thì "không rõ"), than_phan, quan_he}; xung_ho {nguoi_noi, nguoi_nghe (ghi ten_han_viet, không ghi chữ
+Hán), tu_xung, goi_doi_phuong} khớp giới tính và vai vế; thuat_ngu {zh, vi}. Không có gì mới thì trả các danh sách rỗng.
 Chỉ trả về JSON, không thêm chữ nào khác."""
 
 PROMPT_DICH = """Bạn là biên dịch viên lồng tiếng phim Trung Quốc cho khán giả Việt Nam.
@@ -125,8 +128,16 @@ QUY TẮC:
      (ta, ngươi, huynh, muội...). Không dùng từ hiện đại (thành phố, anh ấy, tôi, ok...).
    - Hiện đại: xưng hô hiện đại tự nhiên (tôi, anh, em, cậu, mình...), không dùng từ cổ.
    - Xuyên không / trùng sinh: theo ghi chú trong hồ sơ.
-3. Xác định người nói và người nghe từ ngữ cảnh; nguoi_noi / nguoi_nghe ghi ĐÚNG ten_han_viet trong hồ sơ (không rõ
-   thì để ""). Dùng đúng bảng xung_ho; cặp chưa có thì suy theo thân phận, giữ nhất quán suốt phim.
+3. NGƯỜI NÓI, NGƯỜI NGHE: xét cả mạch hội thoại, không đoán từng câu riêng lẻ.
+   - Mỗi câu có "luc" (thời điểm trong phim), "cach_truoc" (số giây im lặng tính từ câu trước) và "nguon" ("chữ" = phụ
+     đề trên hình, "nghe" = chỉ nghe được). cach_truoc lớn (từ 4 giây trở lên) thường là sang cảnh khác, người nói có
+     thể đổi hẳn. Hai câu liền nhau, một câu hỏi một câu đáp, thường là hai người khác nhau.
+   - NGỮ CẢNH ghi người nói → người nghe của các câu trước: nối tiếp cuộc nói chuyện đó. CÂU SAU cho biết mạch chuyện
+     phía sau (không dịch).
+   - Người được gọi trong câu (tên, chức tước, ten_goi_khac trong hồ sơ) thường là người nghe, không phải người nói.
+   - nguoi_noi / nguoi_nghe ghi ĐÚNG ten_han_viet trong hồ sơ, bằng chữ Việt, KHÔNG ghi chữ Hán. Câu nào cũng phải
+     có nguoi_noi; nhân vật không có trong hồ sơ thì ghi vai (vd "lính canh", "thái giám"); thật sự không đoán được
+     mới để "". Dùng đúng bảng xung_ho; cặp chưa có thì suy theo thân phận, giữ nhất quán suốt phim.
    GIỚI TÍNH theo hồ sơ: người nghe là nữ thì KHÔNG gọi anh / huynh / chàng / công tử; là nam thì KHÔNG gọi cô / chị /
    nàng / muội / cô nương. Người nói là nam thì không tự xưng muội / thần thiếp / tiểu nữ; là nữ thì không xưng huynh /
    đệ / tại hạ.
@@ -147,7 +158,11 @@ PROMPT_SUA = """Bạn là biên tập viên lồng tiếng phim Trung Quốc san
 HỒ SƠ PHIM: {ho_so}
 Các câu trong mục CẦN SỬA bị lỗi (ghi ở trường loi): quá số tiếng tối đa, còn chữ Hán, chưa có bản dịch, hoặc SAI
 XƯNG HÔ (gọi sai giới tính người nghe, tự xưng sai giới tính người nói, gọi khác bảng xung_ho, đổi cách gọi qua lại).
-Viết lại từng câu: giữ ý chính, dịch thoát ý, xưng hô đúng hồ sơ và đúng giới tính trong bảng nhan_vat, KHÔNG vượt
+Câu SAI XƯNG HÔ: TRƯỚC HẾT xem lại nguoi_noi / nguoi_nghe đã ghi có đúng không, dựa vào NGỮ CẢNH (ghi rõ ai nói với
+ai ở các câu trước và sau) và lời Trung. Lỗi thường gặp nhất là GHI NHẦM NGƯỜI NÓI chứ không phải dịch sai: nếu người
+nói / người nghe ghi nhầm thì sửa nguoi_noi / nguoi_nghe cho đúng, và GIỮ NGUYÊN câu vi nếu câu vi đã đúng với người
+nói thật. Chỉ viết lại câu vi khi người nói / người nghe đã đúng mà câu vi xưng hô sai.
+Viết lại từng câu (câu cần viết lại): giữ ý chính, dịch thoát ý, xưng hô đúng hồ sơ và đúng giới tính trong bảng nhan_vat, KHÔNG vượt
 so_tieng_toi_da (số chữ cách nhau bởi dấu cách), không chữ Hán, số viết bằng chữ, không ngoặc / chú thích.
 Mục NGỮ CẢNH chỉ để tham khảo, không sửa. nguoi_noi / nguoi_nghe ghi đúng ten_han_viet; "xung" = từ tự xưng có trong
 câu vi, "goi" = từ gọi người nghe có trong câu vi (không có thì "").
@@ -524,6 +539,7 @@ class DichAI:
         self.bang: dict = {}
         self.bang_trong = False      # chế độ trọn gói: không lập được bảng nhân vật, vẫn dịch tiếp
         self.ma_vua_goi = ""
+        self._ket_qua_truoc: dict[int, dict] = {}    # kết quả các lô trước (ngữ cảnh có ghi người nói)
 
     # -- tiện ích --
     def _kiem_dung(self) -> None:
@@ -677,6 +693,12 @@ class DichAI:
                         self.ghi(f"Bảng nhân vật phim '{ten}': " + (f"thêm {them} mục mới từ tập này" if them
                                                                      else "tập này không có nhân vật mới"))
         self.bang = bang
+        if bang.get("xung_ho") and bnv.chuan_ten_xung_ho(bang):     # 25/12: tên chữ Hán trong bảng xưng hô -> Hán-Việt
+            with bnv.KHOA_GHI:
+                dia = bnv.doc(self.cfg, khoa)
+                if dia is not None and bnv.chuan_ten_xung_ho(dia):
+                    bnv.ghi(self.cfg, dia)
+            self.ghi(f"Bảng nhân vật phim '{ten}': đổi tên chữ Hán trong bảng xưng hô về tên Hán-Việt")
         if _bang_trong(bang):
             if self.cho_duyet:
                 raise LoiAI(f"Không lập được bảng nhân vật phim '{ten}' (AI trả về không đọc được — xem Nhật ký). "
@@ -745,26 +767,94 @@ class DichAI:
     def _ho_so_gui(self) -> str:
         return json.dumps(self.ho_so, ensure_ascii=False)
 
+    # -- 25/12 (chống nhầm người nói, đợt 1): thông tin thời gian, ngữ cảnh có người nói, lưu câu trả lời gốc --
+    SO_CAU_TRUOC = 15        # ngữ cảnh: số câu phía trước (ghi rõ ai nói với ai)
+    SO_CAU_SAU = 5           # số câu phía sau lô (chỉ chữ Trung, để AI biết mạch chuyện)
+
+    @staticmethod
+    def _luc(c: dict) -> str:
+        try:
+            t = max(0, int(float(c.get("start") or 0)))
+        except (TypeError, ValueError):
+            return ""
+        return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+    @staticmethod
+    def _cach_truoc(cau: list[dict], k: int) -> float | None:
+        if k <= 0:
+            return None
+        try:
+            return round(max(0.0, float(cau[k]["start"]) - float(cau[k - 1]["end"])), 1)
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def _ai_noi(self, x: dict | None) -> str:
+        x = x or {}
+        return " → ".join(t for t in (x.get("nguoi_noi"), x.get("nguoi_nghe")) if t)
+
+    def _chuan_ten(self, x: dict) -> None:
+        """Người nói / người nghe AI ghi -> đúng tên Hán-Việt trong bảng (tên chữ Hán không nhận ra thì bỏ trống)."""
+        from .bang_nhan_vat import doi_ve_ten_bang
+        if not self.bang:
+            return
+        for k in ("nguoi_noi", "nguoi_nghe"):
+            if x.get(k):
+                x[k] = doi_ve_ten_bang(self.bang, x[k])[0]
+
+    def _luu_goc(self, nhan: str, text: str | None) -> None:
+        """Lưu nguyên câu trả lời của AI khi lô hỏng / trống người nói, để tra nguyên nhân (không có key trong đó)."""
+        try:
+            d = self.d / "goc"
+            d.mkdir(exist_ok=True)
+            n = 1
+            while (d / f"{nhan}_{n}.txt").exists():
+                n += 1
+            (d / f"{nhan}_{n}.txt").write_text(f"AI: {self.ma_vua_goi}\n\n{text or ''}", encoding="utf-8")
+        except OSError:
+            pass
+
     def _dich_lo(self, lo: list[dict], ket_qua: dict[int, dict], cau: list[dict], toi_da: dict[int, int],
-                 da_co: dict[int, str]) -> None:
+                 da_co: dict[int, str], hoi_lai_nguoi_noi: bool = True) -> None:
+        from .ban_dich import la_cau_bo
         he_thong = PROMPT_DICH.format(ho_so=self._ho_so_gui())
         vi_tri = {int(c["id"]): k for k, c in enumerate(cau)}
         dau = vi_tri[int(lo[0]["id"])]
+        cuoi = vi_tri[int(lo[-1]["id"])]
+        ids_lo = {int(c["id"]) for c in lo}
         truoc = []
-        for c in cau[max(0, dau - 5):dau]:
-            vi = (ket_qua.get(int(c["id"])) or {}).get("vi") or da_co.get(int(c["id"]))
-            if vi:
-                truoc.append(f"{c['zh']} => {vi}")
-        con = list(lo)
-        for lan in range(3):
+        for c in cau[max(0, dau - self.SO_CAU_TRUOC):dau]:
+            j = int(c["id"])
+            x = ket_qua.get(j) or (self._ket_qua_truoc or {}).get(j) or {}
+            vi = x.get("vi") or da_co.get(j)
+            ai = self._ai_noi(x)
+            truoc.append(f"{j}. [{self._luc(c)}] " + (f"{ai}: " if ai else "") + c["zh"] + (f" => {vi}" if vi else ""))
+        sau = [f"{int(c['id'])}. [{self._luc(c)}] {c['zh']}" for c in cau[cuoi + 1:cuoi + 1 + self.SO_CAU_SAU]
+               if int(c["id"]) not in ids_lo]
+
+        def muc(c: dict) -> dict:
+            k = vi_tri[int(c["id"])]
+            m = {"id": int(c["id"]), "luc": self._luc(c)}
+            ct = self._cach_truoc(cau, k)
+            if ct is not None:
+                m["cach_truoc"] = ct
+            m["nguon"] = "nghe" if c.get("src") == "asr" else "chữ"
+            m["zh"] = c["zh"]
+            m["so_tieng_toi_da"] = toi_da[int(c["id"])]
+            return m
+
+        def gui(con: list[dict]) -> str:
             phan = []
             if truoc:
-                phan.append("NGỮ CẢNH (đã dịch, chỉ để tham khảo):\n" + "\n".join(truoc))
-            phan.append("CẦN DỊCH:\n" + json.dumps([{"id": int(c["id"]), "zh": c["zh"],
-                                                     "so_tieng_toi_da": toi_da[int(c["id"])]} for c in con],
-                                                   ensure_ascii=False))
+                phan.append("NGỮ CẢNH (các câu trước, ghi người nói → người nghe; chỉ để tham khảo):\n" + "\n".join(truoc))
+            if sau:
+                phan.append("CÂU SAU (chỉ để biết mạch chuyện, KHÔNG dịch):\n" + "\n".join(sau))
+            phan.append("CẦN DỊCH:\n" + json.dumps([muc(c) for c in con], ensure_ascii=False))
+            return self._goi_dich(he_thong, "\n\n".join(phan))
+
+        con = list(lo)
+        for lan in range(3):
             try:
-                text = self._goi_dich(he_thong, "\n\n".join(phan))
+                text = gui(con)
             except LoiAI as e:
                 if e.loai not in ("tu_choi", "bi_cat"):
                     raise
@@ -772,24 +862,51 @@ class DichAI:
                 if len(con) > 1:                             # chia đôi dần: chỉ mất đúng câu bị từ chối / quá dài
                     self.ghi(f"{ly_do} câu {con[0]['id']}–{con[-1]['id']} — chia nhỏ để dịch")
                     giua = len(con) // 2
-                    self._dich_lo(con[:giua], ket_qua, cau, toi_da, da_co)
-                    self._dich_lo(con[giua:], ket_qua, cau, toi_da, da_co)
+                    self._dich_lo(con[:giua], ket_qua, cau, toi_da, da_co, hoi_lai_nguoi_noi)
+                    self._dich_lo(con[giua:], ket_qua, cau, toi_da, da_co, hoi_lai_nguoi_noi)
                     return
-                self.ghi(f"{ly_do} câu {con[0]['id']} — để trống cho fen dịch tay")
+                self.ghi(f"{ly_do} câu {con[0]['id']}–{con[-1]['id']} — để trống cho fen dịch tay")
                 return
             moi = _dong_tra_ve(_json_tu(text))
+            ids = {int(c["id"]) for c in con}
+            moi = {i: x for i, x in moi.items() if i in ids}
+            for x in moi.values():
+                self._chuan_ten(x)
             if not moi:
                 self.ghi(f"Lô câu {con[0]['id']}–{con[-1]['id']}: {self.may[self.ma_vua_goi].ten} "
                          f"{_ly_do_hong(text)}")
-            ids = {int(c["id"]) for c in con}
-            for i, x in moi.items():
-                if i in ids:
-                    ket_qua[i] = x
+                self._luu_goc(f"lo_{con[0]['id']}-{con[-1]['id']}", text)
+            else:
+                trong = sum(1 for x in moi.values() if not x.get("nguoi_noi") and not la_cau_bo(x["vi"]))
+                if trong * 2 > len(moi):
+                    self.ghi(f"Lô câu {con[0]['id']}–{con[-1]['id']}: {trong}/{len(moi)} câu AI không ghi người nói "
+                             "— đã lưu câu trả lời gốc vào dich_ai\\goc")
+                    self._luu_goc(f"lo_{con[0]['id']}-{con[-1]['id']}", text)
+            ket_qua.update(moi)
             con = [c for c in con if int(c["id"]) not in ket_qua]
             if not con:
-                return
+                break
             if lan < 2:
                 self.ghi(f"Lô câu {lo[0]['id']}–{lo[-1]['id']}: thiếu {len(con)} câu — gửi lại riêng các câu thiếu")
+        # 25/12: câu có lời thoại mà thiếu người nói -> hỏi lại MỘT lần; vẫn thiếu thì đánh dấu "Cần xem"
+        thieu = [c for c in lo if int(c["id"]) in ket_qua and not ket_qua[int(c["id"])].get("nguoi_noi")
+                 and not la_cau_bo(ket_qua[int(c["id"])]["vi"])]
+        if thieu and hoi_lai_nguoi_noi:
+            self.ghi(f"Lô câu {lo[0]['id']}–{lo[-1]['id']}: {len(thieu)} câu chưa có người nói — hỏi lại AI")
+            try:
+                text = gui(thieu)
+            except LoiAI as e:
+                if e.loai not in ("tu_choi", "bi_cat"):
+                    raise
+                text = ""
+            for i, x in _dong_tra_ve(_json_tu(text)).items():
+                if i in {int(c["id"]) for c in thieu}:
+                    self._chuan_ten(x)
+                    if x.get("nguoi_noi"):
+                        ket_qua[i] = x
+            thieu = [c for c in thieu if not ket_qua[int(c["id"])].get("nguoi_noi")]
+        for c in thieu:
+            ket_qua[int(c["id"])]["nghi"] = "chưa rõ người nói"
 
     def _loi_cau(self, i: int, vi: str, zh: str, toi_da: int) -> str:
         from .ban_dich import la_cau_bo
@@ -862,7 +979,7 @@ class DichAI:
                 self.bao(f"Dịch bằng AI: sửa câu lỗi {k + 1}–{k + len(nhom)}/{len(ids)}", 90)
                 ngu_canh = []
                 for i in nhom:
-                    for c in cau[max(0, vi_tri[i] - 3):vi_tri[i] + 4]:
+                    for c in cau[max(0, vi_tri[i] - 6):vi_tri[i] + 7]:     # 25/12: ±6 câu (trước ±3)
                         j = int(c["id"])
                         if j not in loi:
                             x = ket_qua.get(j) or {}
@@ -884,6 +1001,7 @@ class DichAI:
                     continue
                 for i, x in _dong_tra_ve(_json_tu(text)).items():
                     if i in loi:
+                        self._chuan_ten(x)
                         c = cau[vi_tri[i]]
                         cu = (ket_qua.get(i) or {}).get("vi", "")
                         moi_x = {**(ket_qua.get(i) or {}), "vi": x["vi"], "xung": x.get("xung", ""),
@@ -921,6 +1039,8 @@ class DichAI:
             if not x:
                 continue
             nn = " → ".join(s for s in (x.get("nguoi_noi"), x.get("nguoi_nghe")) if s)
+            if x.get("nguoi_nghe") and not x.get("nguoi_noi"):
+                nn = "? → " + x["nguoi_nghe"]                 # 25/12: không để người nghe trông như người nói
             gc = f"Cần xem: {(can_xem or {})[i]}" if i in (can_xem or {}) else ("đã sửa câu lỗi" if x.get("da_sua")
                                                                                  else "")
             ws.append([i, c["zh"], x["vi"], toi_da[i], nn, gc])
@@ -980,6 +1100,7 @@ class DichAI:
                 self._kiem_dung()
                 self.bao(f"Dịch bằng AI: dịch lại theo bảng mới, lô {k + 1}/{len(cac_lo)}",
                          5 + int(80 * k / len(cac_lo)))
+                self._ket_qua_truoc = {**ket_qua, **moi}
                 self._dich_lo(lo, moi, cau, toi_da, giu)
                 self._ghi_json(f_tam, {"ids": sorted(ids), "ket_qua": {str(i): x for i, x in moi.items()}})
                 self._ghi_json(self.d / "token.json", self.token)
@@ -999,7 +1120,7 @@ class DichAI:
         return ket_qua, len(ids)
 
     def _can_xem(self, can: list[dict], ket_qua: dict[int, dict], toi_da: dict[int, int]) -> dict[int, str]:
-        """Câu AI đã dịch + đã sửa mà vẫn còn sai xưng hô / còn chữ Hán: đánh dấu 'Cần xem' cho fen."""
+        """Câu AI đã dịch + đã sửa mà vẫn còn sai xưng hô / còn chữ Hán / chưa rõ người nói: đánh dấu 'Cần xem'."""
         loi_xh = self._loi_xh(ket_qua)
         out: dict[int, str] = {}
         for c in can:
@@ -1009,6 +1130,8 @@ class DichAI:
                 continue
             ds = [l for l in (self._loi_cau(i, x.get("vi", ""), c["zh"], toi_da[i]), loi_xh.get(i, ""))
                   if l and ("xưng hô" in l or "chữ Hán" in l)]
+            if x.get("nghi") and not x.get("nguoi_noi"):
+                ds.append(x["nghi"])
             if ds:
                 out[i] = "; ".join(ds)
         return out
@@ -1064,6 +1187,7 @@ class DichAI:
                     self.bao(f"Dịch bằng AI: lô {k + 1}/{len(cac_lo)} ({self.may[self.ai_dang_dung].ten})",
                              5 + int(80 * k / len(cac_lo)))
                     moi: dict[int, dict] = {}
+                    self._ket_qua_truoc = ket_qua
                     self._dich_lo(lo, moi, cau, toi_da, {**da_co, **{i: x["vi"] for i, x in ket_qua.items()}})
                     ket_qua.update(moi)
                     self._ghi_json(f, {"ids": ids, "ai": self.ai_dang_dung,

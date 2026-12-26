@@ -131,7 +131,8 @@ class AIGia:
         else:
             loai, ids = "thu", []
         with self._khoa:
-            self.cac_lan.append({"kieu": kieu, "key": key, "model": model, "loai": loai, "ids": ids})
+            self.cac_lan.append({"kieu": kieu, "key": key, "model": model, "loai": loai, "ids": ids,
+                                 "he_thong": he_thong, "nguoi": nguoi})
             self._dem[key] = self._dem.get(key, 0) + 1
             dem = self._dem[key]
         if hv == "sai":
