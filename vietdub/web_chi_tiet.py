@@ -151,6 +151,85 @@ def gan_chi_tiet(app: Flask, cfg: dict, kho, bo) -> None:
         return jsonify({"ok": True, "file": ten, "so_dong": len(ids),
                         "tu_id": ids[0] if ids else None, "den_id": ids[-1] if ids else None})
 
+    # -- 25/12 đợt 3: câu nghi người nói, gom theo đoạn; fen chọn người nói rồi AI dịch lại đúng đoạn đó --
+    def _doan_can_xem(tm: Path) -> dict:
+        from .core import bang_nhan_vat as bnv
+        from .core.dich_ai import la_file_ai, nap_ket_qua_ai, nguoi_noi_fen_chon
+        cau = _doc(tm / "cau.json", None) or []
+        nhan = _doc(tm / "ban_dich_nhan.json", {}).get("cau", {})
+        d = tm / "dich_ai"
+        ai = nap_ket_qua_ai(d) if d.is_dir() else {}
+        can_xem = _doc(d / "can_xem.json", {}) or {}
+        cho = nguoi_noi_fen_chon(tm)
+
+        def cua_ai(i: int) -> bool:
+            n = nhan.get(str(i)) or {}
+            return i in ai and (not n.get("vi") or la_file_ai(n.get("file", "")))
+        ly_do = {}
+        for i in ai:
+            if cua_ai(i) and (str(i) in can_xem or (ai[i] or {}).get("nghi_noi") or i in cho):
+                ly_do[i] = str(can_xem.get(str(i)) or (ai[i] or {}).get("nghi_noi") or "fen đã chọn, chờ dịch lại")
+        vi_tri = [k for k, c in enumerate(cau) if int(c["id"]) in ly_do]
+        nhom: list[list[int]] = []
+        for k in vi_tri:
+            if nhom and k - nhom[-1][-1] <= 3:
+                nhom[-1].append(k)
+            else:
+                nhom.append([k])
+        doan = []
+        for g in nhom:
+            hang = []
+            for c in cau[max(0, g[0] - 2):g[-1] + 3]:
+                i = int(c["id"])
+                x = {**(ai.get(i) or {}), **(cho.get(i) or {})}
+                hang.append({"id": i, "bat_dau": c.get("start", 0), "zh": c.get("zh", ""),
+                             "vi": str((nhan.get(str(i)) or {}).get("vi") or x.get("vi") or ""),
+                             "nguoi_noi": x.get("nguoi_noi", ""), "nguoi_nghe": x.get("nguoi_nghe", ""),
+                             "nghi": i in ly_do, "ly_do": ly_do.get(i, ""), "cho_dich_lai": i in cho,
+                             "cua_fen": not cua_ai(i)})
+            doan.append({"tu": hang[0]["id"], "den": hang[-1]["id"], "cau": hang})
+        ten = []
+        hs = _doc(d / "ho_so.json", {}) or {}
+        bang = bnv.doc(cfg, hs["khoa"]) if hs.get("khoa") else None
+        for x in (bang or hs).get("nhan_vat") or []:
+            if x.get("ten_han_viet") and x["ten_han_viet"] not in ten:
+                ten.append(x["ten_han_viet"])
+        return {"doan": doan, "nhan_vat": ten, "so_cho_dich_lai": len(cho)}
+
+    @app.get("/api/video/<int:vid>/doan_can_xem")
+    def doan_can_xem(vid: int):
+        return jsonify({"ok": True, **_doan_can_xem(_tm(_video(vid)))})
+
+    @app.post("/api/video/<int:vid>/dich_lai_doan")
+    def dich_lai_doan(vid: int):
+        """Fen chọn người nói / người nghe cho các câu nghi rồi bấm 'Dịch lại đoạn này': lưu lựa chọn (thắng AI), AI
+        chỉ dịch lại đúng các câu đó (câu fen tự dịch giữ nguyên) rồi tự lồng tiếng lại."""
+        from .core.dich_ai import ghi_nguoi_noi_fen_chon, la_file_ai
+        v = _video(vid)
+        tm = _tm(v)
+        body = request.get_json(force=True, silent=True) or {}
+        ids_cau = {int(c["id"]) for c in (_doc(tm / "cau.json", None) or [])}
+        nhan = _doc(tm / "ban_dich_nhan.json", {}).get("cau", {})
+        chon = {}
+        for k, x in (body.get("chon") or {}).items():
+            try:
+                i = int(k)
+            except (TypeError, ValueError):
+                continue
+            n = nhan.get(str(i)) or {}
+            if i in ids_cau and isinstance(x, dict) and str(x.get("nguoi_noi") or "").strip() and \
+                    (not n.get("vi") or la_file_ai(n.get("file", ""))):
+                chon[i] = x
+        if not chon:
+            return jsonify({"ok": False, "loi": "Chưa chọn người nói cho câu nào (câu fen tự dịch không dịch lại)."}), 400
+        so = ghi_nguoi_noi_fen_chon(tm, chon)
+        try:
+            bo.goi("dich_lai_bang", vid, v["trang_thai"])
+        except LoiThaoTac as e:
+            return jsonify({"ok": False, "da_luu": so, "loi": f"Đã lưu lựa chọn ({so} câu) nhưng chưa dịch lại được: "
+                                                             f"{e.thong_bao}"}), e.ma_http
+        return jsonify({"ok": True, "so_cau": so})
+
     @app.get("/api/video/<int:vid>/thanh_pham")
     def thanh_pham(vid: int):
         tp = _doc(_tm(_video(vid)) / "ghep.json", {}).get("thanh_pham")
@@ -224,7 +303,9 @@ vào đây. Phim dài: dán từng phần, mỗi lần một phần.<br><textare
 <a class="nut" id="xem" target="_blank" style="display:none">▶ Xem video thành phẩm</a>
 <a class="nut" id="excel">⬇ Tải Excel lời thoại</a>
 <button class="nut chinh" id="luu" onclick="luu()">Lưu và lồng tiếng lại</button>
+<button class="nut" onclick="tai_doan()">👥 Cần xem người nói theo đoạn</button>
 </div>
+<div id="doan"></div><datalist id="dsnv"></datalist>
 <table><thead><tr><th>ID</th><th>Lúc</th><th>Tiếng Trung</th><th style="width:40%">Tiếng Việt (sửa trực tiếp)</th>
 <th>Số tiếng</th><th>Nghe</th></tr></thead><tbody id="ds"></tbody></table>
 <script>
@@ -280,5 +361,16 @@ async function tai(){
  if(dang||!document.activeElement||document.activeElement.tagName!='TEXTAREA')ve();nut();
  setTimeout(tai,['dang_xu_ly','cho','dang_dich_ai'].includes(j.trang_thai)?3000:10000);
 }
+async function tai_doan(){const j=await (await fetch(`/api/video/${VID}/doan_can_xem`)).json();const h=document.getElementById('doan');
+ document.getElementById('dsnv').innerHTML=(j.nhan_vat||[]).map(t=>`<option value="${e(t)}">`).join('');
+ if(!j.doan.length){h.innerHTML='<p class="gc">Không còn câu nào nghi nhầm người nói.</p>';return}
+ h.innerHTML='<p class="gc">Mỗi đoạn là các câu AI nghi ghi nhầm người nói (nền vàng) và vài câu quanh đó. Chọn đúng người nói / người nghe rồi bấm <b>Dịch lại đoạn này</b>: AI chỉ dịch lại các câu nền vàng theo người fen chọn, rồi tự lồng tiếng lại. Câu fen tự dịch giữ nguyên.</p>'+
+ j.doan.map((d,k)=>`<details open><summary>Đoạn câu ${d.tu}–${d.den}</summary><table><tbody>${d.cau.map(c=>`<tr class="${c.nghi?'vang':''}"><td>${c.id}</td><td>${gio(c.bat_dau)}</td><td>${e(c.zh)}</td><td>${e(c.vi)}${c.ly_do?`<div class="gc">${e(c.ly_do)}</div>`:''}</td>
+ <td>${c.nghi&&!c.cua_fen?`<input list="dsnv" data-d="${k}" data-id="${c.id}" data-c="nguoi_noi" value="${e(c.nguoi_noi)}" placeholder="Người nói"> → <input list="dsnv" data-d="${k}" data-id="${c.id}" data-c="nguoi_nghe" value="${e(c.nguoi_nghe)}" placeholder="Người nghe">`:e([c.nguoi_noi,c.nguoi_nghe].filter(Boolean).join(' → '))}</td></tr>`).join('')}</tbody></table>
+ <button class="nut chinh" onclick="dich_doan(${k})">🔁 Dịch lại đoạn này</button></details>`).join('')}
+async function dich_doan(k){const chon={};for(const el of document.querySelectorAll(`[data-d="${k}"]`)){(chon[el.dataset.id]=chon[el.dataset.id]||{})[el.dataset.c]=el.value.trim()}
+ if(!confirm('Gửi AI dịch lại các câu này theo người nói fen chọn rồi lồng tiếng lại? (tốn ít phí AI)'))return;
+ const j=await (await fetch(`/api/video/${VID}/dich_lai_doan`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chon})})).json();
+ document.getElementById('tb').textContent=j.ok?`Đã gửi AI dịch lại ${j.so_cau} câu theo người nói fen chọn.`:j.loi;if(j.ok)tai()}
 tai();
 </script></html>"""
