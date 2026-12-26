@@ -64,8 +64,9 @@ def test_A01_dich_dung_ghi_file_tinh_tien_va_dich_tiep_khong_ton_tien(tmp_path, 
     assert f.exists() and _doc_excel(f) == VI_AI
     assert [x["loai"] for x in ai.lan()] == ["ho_so", "dich"]
     assert all(x["kieu"] == "anthropic" and x["model"] == "claude-haiku-5-5" for x in ai.lan())
-    # 2 lần gọi x (1000 gửi + 400 nhận) theo giá Haiku 5.5 (0,10 / 0,50 USD mỗi triệu token)
-    assert kq["token"] == {"claude_haiku": [2000, 800]} and kq["chi_phi_usd"] == round(2000 / 1e6 * 0.1 + 800 / 1e6 * 0.5, 4)
+    # 3 lần gọi (hồ sơ, chốt người nói, dịch) x (1000 gửi + 400 nhận) theo giá Haiku 5.5 (0,10 / 0,50 USD mỗi triệu token)
+    assert len(ai.lan("nguoi_noi")) == 1
+    assert kq["token"] == {"claude_haiku": [3000, 1200]} and kq["chi_phi_usd"] == round(3000 / 1e6 * 0.1 + 1200 / 1e6 * 0.5, 4)
     nk = (tm / "dich_ai" / "nhat_ky.txt").read_text(encoding="utf-8") + (tm / "nhat_ky.txt").read_text(encoding="utf-8")
     assert "abcd1234" not in nk and "Xong dịch bằng AI: 4/4 câu" in nk
     # chạy lại (vd bấm Dừng rồi Dịch bằng AI lại): dùng hồ sơ + lô đã lưu, không gọi AI lần nào nữa
@@ -235,8 +236,11 @@ def test_A10_dung_ai_roi_dich_tiep_khong_dich_lai_lo_cu(tao_mt, ai):
     assert mt.bam(ten, "dich_ai", "cho_ban_dich")[0] == 200
     mt.cho_tt(ten, "xong", 240)
     sau = [x["ids"] for x in ai.lan("dich")][len(truoc):]
-    # mỗi lô chỉ dịch (trả tiền) đúng 1 lần: lô xong trước khi dừng được giữ, dịch tiếp chỉ gửi lô còn lại
-    assert [1, 2] in truoc and [1, 2] not in sau and (truoc + sau).count([3, 4]) == 1, (truoc, sau)
+    # mỗi lô chỉ dịch (trả tiền) đúng 1 lần: lô xong trước khi dừng được giữ, dịch tiếp chỉ gửi lô còn lại.
+    # 25/12 (đợt 2): lô chia theo chỗ im lặng lâu nhất nên không cố định là [1, 2], [3, 4] -> so theo lô đầu đã lưu
+    lo_dau = json.loads((tm / "dich_ai" / "lo_000.json").read_text(encoding="utf-8"))["ids"]
+    tat_ca = [i for lo in truoc + sau for i in lo]
+    assert lo_dau in truoc and lo_dau not in sau and sorted(tat_ca) == [1, 2, 3, 4], (truoc, sau)
     assert len(ai.lan("ho_so")) == 1, "hồ sơ phim đã lập thì không lập lại"
 
 
@@ -300,8 +304,8 @@ def test_A14_tat_ngang_luc_sua_cau_loi_mo_lai_sua_tiep(tmp_path, ai, monkeypatch
     goi_that = da.MayAI.goi
     dem = {"sua": 0}
 
-    def goi_roi_tat(self, he_thong, nguoi, json_mode=True):    # sửa xong nhóm thứ 2 thì "tắt ngang"
-        kq = goi_that(self, he_thong, nguoi, json_mode)
+    def goi_roi_tat(self, he_thong, nguoi, json_mode=True, **kw):    # sửa xong nhóm thứ 2 thì "tắt ngang"
+        kq = goi_that(self, he_thong, nguoi, json_mode, **kw)
         if "CẦN SỬA:" in nguoi:
             dem["sua"] += 1
             if dem["sua"] == 2:

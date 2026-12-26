@@ -37,7 +37,7 @@ class AIGia:
         self._dem: dict[str, int] = {}
         self.ho_so = HO_SO
         self.bo_sung: dict = {"nhan_vat": [], "xung_ho": [], "thuat_ngu": []}
-        self.ghi_de: dict[str, dict] = {"dich": {}, "sua": {}}
+        self.ghi_de: dict[str, dict] = {"dich": {}, "sua": {}, "nguoi_noi": {}}
         self.hong: dict[tuple[str, str], list] = {}
         self.cat_khi: dict[str, int] = {}
         ai = self
@@ -109,12 +109,18 @@ class AIGia:
                 "deepseek": self.url + "/openai", "gemini": self.url + "/openai", "groq": self.url + "/openai"}
 
     def lan(self, loai: str | None = None, key: str | None = None) -> list[dict]:
+        """Các lần gọi AI. loai=None: mọi loại TRỪ lượt chốt người nói (test cũ không tính lượt này);
+        muốn xem lượt đó thì gọi lan("nguoi_noi")."""
         with self._khoa:
-            return [x for x in self.cac_lan if (loai is None or x["loai"] == loai) and (key is None or x["key"] == key)]
+            return [x for x in self.cac_lan if (x["loai"] == loai if loai else x["loai"] != "nguoi_noi")
+                    and (key is None or x["key"] == key)]
 
     def tra_loi(self, kieu: str, key: str, model: str, he_thong: str, nguoi: str):
         hv = key.split("-")[0]
-        if "BẢNG NHÂN VẬT HIỆN CÓ" in nguoi:              # 2.7: bổ sung bảng nhân vật (tập sau / phần sau)
+        if "CẦN XÁC ĐỊNH NGƯỜI NÓI:" in nguoi:              # 25/12: lượt chốt người nói (đợt 2)
+            loai = "nguoi_noi"
+            ids = [int(x["id"]) for x in json.loads(nguoi.split("CẦN XÁC ĐỊNH NGƯỜI NÓI:", 1)[1])]
+        elif "BẢNG NHÂN VẬT HIỆN CÓ" in nguoi:              # 2.7: bổ sung bảng nhân vật (tập sau / phần sau)
             loai, ids = "bo_sung", []
         elif "Chưa dịch câu nào" in he_thong:
             loai, ids = "ho_so", []
@@ -127,7 +133,10 @@ class AIGia:
             ids = [int(x["id"]) for x in json.loads(nguoi.split("CẦN SỬA:", 1)[1])]
         elif "CẦN DỊCH:" in nguoi:
             loai = "dich"
-            ids = [int(x["id"]) for x in json.loads(nguoi.split("CẦN DỊCH:", 1)[1])]
+            muc = json.loads(nguoi.split("CẦN DỊCH:", 1)[1])
+            ids = [int(x["id"]) for x in muc]
+            # đợt 2: câu đã chốt người nói thì AI giả (như AI thật) ghi lại đúng người nói đó
+            da_chot = {int(x["id"]): {k: x[k] for k in ("nguoi_noi", "nguoi_nghe")} for x in muc if x.get("nguoi_noi")}
         else:
             loai, ids = "thu", []
         with self._khoa:
@@ -163,6 +172,23 @@ class AIGia:
             return 200, {"lines": [{"id": str(x["id"]),
                                     "vi": " ".join(x["vi"].split()[:max(1, int(x["so_tieng_toi_da"]))])}
                                    for x in muc]}
+        if loai == "nguoi_noi":
+            out = []
+            for i in ids:
+                dong = {"id": i, "nguoi_noi": "Đại thần", "nguoi_nghe": "Hoàng đế", "chac": "cao"}
+                # không ghi đè riêng: lượt chốt người nói đồng ý với người nói mà lượt dịch giả sẽ trả về
+                gd_dich = self.ghi_de["dich"].get(i)
+                gd_dich = gd_dich[0] if isinstance(gd_dich, list) else gd_dich
+                if isinstance(gd_dich, dict):
+                    dong.update({k: gd_dich[k] for k in ("nguoi_noi", "nguoi_nghe") if k in gd_dich})
+                gd = self.ghi_de["nguoi_noi"].get(i)
+                if isinstance(gd, list):
+                    with self._khoa:
+                        gd = gd.pop(0) if len(gd) > 1 else gd[0]
+                if isinstance(gd, dict):
+                    dong.update(gd)
+                out.append(dong)
+            return 200, {"lines": out}
         if hv == "tuchoi" and loai == "dich" and 2 in ids:
             return 200, {"__tu_choi__": True}
         out = []
@@ -179,6 +205,8 @@ class AIGia:
                 vi = ("Chuyện này vô cùng hệ trọng, tuyệt đối không được để cho bất kỳ ai ở bên ngoài cung điện "
                       "biết được dù chỉ một chút xíu nào cả nhé các ngươi")
             dong = {"id": i, "nguoi_noi": "Đại thần", "nguoi_nghe": "Hoàng đế", "vi": vi}
+            if loai == "dich":
+                dong.update(da_chot.get(i) or {})
             gd = (self.ghi_de.get(loai) or {}).get(i)
             if isinstance(gd, list):
                 with self._khoa:
