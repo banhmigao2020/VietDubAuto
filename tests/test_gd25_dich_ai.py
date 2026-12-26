@@ -236,8 +236,11 @@ def test_A10_dung_ai_roi_dich_tiep_khong_dich_lai_lo_cu(tao_mt, ai):
     assert mt.bam(ten, "dich_ai", "cho_ban_dich")[0] == 200
     mt.cho_tt(ten, "xong", 240)
     sau = [x["ids"] for x in ai.lan("dich")][len(truoc):]
-    # mỗi lô chỉ dịch (trả tiền) đúng 1 lần: lô xong trước khi dừng được giữ, dịch tiếp chỉ gửi lô còn lại
-    assert [1, 2] in truoc and [1, 2] not in sau and (truoc + sau).count([3, 4]) == 1, (truoc, sau)
+    # mỗi lô chỉ dịch (trả tiền) đúng 1 lần: lô xong trước khi dừng được giữ, dịch tiếp chỉ gửi lô còn lại.
+    # 25/12 (đợt 2): lô chia theo chỗ im lặng lâu nhất nên không cố định là [1, 2], [3, 4] -> so theo lô đầu đã lưu
+    lo_dau = json.loads((tm / "dich_ai" / "lo_000.json").read_text(encoding="utf-8"))["ids"]
+    tat_ca = [i for lo in truoc + sau for i in lo]
+    assert lo_dau in truoc and lo_dau not in sau and sorted(tat_ca) == [1, 2, 3, 4], (truoc, sau)
     assert len(ai.lan("ho_so")) == 1, "hồ sơ phim đã lập thì không lập lại"
 
 
