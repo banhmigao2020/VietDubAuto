@@ -64,8 +64,9 @@ def test_A01_dich_dung_ghi_file_tinh_tien_va_dich_tiep_khong_ton_tien(tmp_path, 
     assert f.exists() and _doc_excel(f) == VI_AI
     assert [x["loai"] for x in ai.lan()] == ["ho_so", "dich"]
     assert all(x["kieu"] == "anthropic" and x["model"] == "claude-haiku-5-5" for x in ai.lan())
-    # 2 lần gọi x (1000 gửi + 400 nhận) theo giá Haiku 5.5 (0,10 / 0,50 USD mỗi triệu token)
-    assert kq["token"] == {"claude_haiku": [2000, 800]} and kq["chi_phi_usd"] == round(2000 / 1e6 * 0.1 + 800 / 1e6 * 0.5, 4)
+    # 3 lần gọi (hồ sơ, chốt người nói, dịch) x (1000 gửi + 400 nhận) theo giá Haiku 5.5 (0,10 / 0,50 USD mỗi triệu token)
+    assert len(ai.lan("nguoi_noi")) == 1
+    assert kq["token"] == {"claude_haiku": [3000, 1200]} and kq["chi_phi_usd"] == round(3000 / 1e6 * 0.1 + 1200 / 1e6 * 0.5, 4)
     nk = (tm / "dich_ai" / "nhat_ky.txt").read_text(encoding="utf-8") + (tm / "nhat_ky.txt").read_text(encoding="utf-8")
     assert "abcd1234" not in nk and "Xong dịch bằng AI: 4/4 câu" in nk
     # chạy lại (vd bấm Dừng rồi Dịch bằng AI lại): dùng hồ sơ + lô đã lưu, không gọi AI lần nào nữa
@@ -300,8 +301,8 @@ def test_A14_tat_ngang_luc_sua_cau_loi_mo_lai_sua_tiep(tmp_path, ai, monkeypatch
     goi_that = da.MayAI.goi
     dem = {"sua": 0}
 
-    def goi_roi_tat(self, he_thong, nguoi, json_mode=True):    # sửa xong nhóm thứ 2 thì "tắt ngang"
-        kq = goi_that(self, he_thong, nguoi, json_mode)
+    def goi_roi_tat(self, he_thong, nguoi, json_mode=True, **kw):    # sửa xong nhóm thứ 2 thì "tắt ngang"
+        kq = goi_that(self, he_thong, nguoi, json_mode, **kw)
         if "CẦN SỬA:" in nguoi:
             dem["sua"] += 1
             if dem["sua"] == 2:

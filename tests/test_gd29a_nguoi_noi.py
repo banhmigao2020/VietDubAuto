@@ -113,7 +113,8 @@ def test_N05_gui_moc_thoi_gian_nguon_va_nguoi_noi_cau_truoc(tmp_path, ai):
     _chay(cfg, tm)
     lo1, lo2 = ai.lan("dich")
     can = json.loads(lo1["nguoi"].split("CẦN DỊCH:", 1)[1])
-    assert can[0] == {"id": 1, "luc": "0:00", "nguon": "chữ", "zh": "陛下，臣有要事禀报。", "so_tieng_toi_da": can[0]["so_tieng_toi_da"]}
+    assert can[0] == {"id": 1, "luc": "0:00", "nguon": "chữ", "zh": "陛下，臣有要事禀报。", "so_tieng_toi_da": can[0]["so_tieng_toi_da"],
+                      "nguoi_noi": "Đại thần", "nguoi_nghe": "Hoàng đế"}   # đợt 2: người nói đã chốt gửi kèm
     assert can[1]["cach_truoc"] == 0.2 and can[1]["luc"] == "0:03"
     assert "CÂU SAU" in lo1["nguoi"] and "3. [0:05] 此事关系重大" in lo1["nguoi"] and "NGỮ CẢNH" not in lo1["nguoi"]
     assert "2. [0:03] Trần Phong → Lâm Uyển: 你们先退下吧。 => Các ngươi lui ra trước đi." in lo2["nguoi"]
