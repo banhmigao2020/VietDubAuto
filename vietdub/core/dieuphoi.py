@@ -854,7 +854,8 @@ class BoDieuPhoi(threading.Thread):
         fileops.ghi_nguyen_tu(tm / "dich_ai" / "dich_lai_bang", "1")
         self.kho.cap_nhat(v["id"], trang_thai="dang_dich_ai", vi_tri=None, so_lan_thu=0, loi="", buoc="",
                           phan_tram=0, ten_trong_da_xu_ly="",
-                          ghi_chu="Sắp gửi AI dịch lại các câu bị ảnh hưởng theo bảng nhân vật mới...")
+                          ghi_chu="Sắp gửi AI dịch lại các câu bị ảnh hưởng (bảng nhân vật mới / người nói fen "
+                                  "chọn lại)...")
 
     def _lenh_sua_quet_chu(self, v: dict):
         """Quét lại các phút quét hỏng + gộp câu lại (cắt chữ logo), giữ ID / bản dịch / giọng của câu cũ, rồi lồng
@@ -1053,12 +1054,14 @@ class BoDieuPhoi(threading.Thread):
                     gc = (f"AI đã dịch {kq['da_dich']}/{kq['so_cau']} câu ({', '.join(kq.get('ai') or [])}, chi phí ước "
                           f"{kq.get('chi_phi_usd', 0):.4f} USD) — đang kiểm tra bản dịch...")
                     if kq.get("dich_lai_bang"):
-                        gc = (f"AI đã dịch lại {kq.get('so_cau_dich_lai', 0)} câu theo bảng nhân vật mới (chi phí ước "
+                        gc = (f"AI đã dịch lại {kq.get('so_cau_dich_lai', 0)} câu theo bảng nhân vật mới / người nói "
+                              f"fen chọn (chi phí ước "
                               f"{kq.get('chi_phi_usd', 0):.4f} USD) — đang kiểm tra bản dịch rồi lồng tiếng lại...")
                     if kq.get("thieu"):
                         gc += f" Còn {len(kq['thieu'])} câu AI không dịch được: fen dịch tay nốt (trang của video)."
                     if kq.get("can_xem"):
-                        gc += (f" {kq['can_xem']} câu nghi sai xưng hô: đánh dấu 'Cần xem' trên trang của video.")
+                        gc += (f" {kq['can_xem']} câu nghi sai xưng hô / người nói: đánh dấu 'Cần xem' trên trang "
+                               "của video (nút 👥 Cần xem người nói theo đoạn).")
                     if kq.get("bang_trong"):
                         gc += CANH_BAO_BANG_TRONG
                 self._bd_can_xet.add(vid)

@@ -37,7 +37,7 @@ class AIGia:
         self._dem: dict[str, int] = {}
         self.ho_so = HO_SO
         self.bo_sung: dict = {"nhan_vat": [], "xung_ho": [], "thuat_ngu": []}
-        self.ghi_de: dict[str, dict] = {"dich": {}, "sua": {}, "nguoi_noi": {}}
+        self.ghi_de: dict[str, dict] = {"dich": {}, "sua": {}, "nguoi_noi": {}, "xem_lai": {}}
         self.hong: dict[tuple[str, str], list] = {}
         self.cat_khi: dict[str, int] = {}
         ai = self
@@ -128,6 +128,10 @@ class AIGia:
             loai = "rut_gon"
             muc = json.loads(nguoi.split("CẦN RÚT GỌN:", 1)[1])
             ids = [str(x["id"]) for x in muc]
+        elif "CẦN XEM LẠI:" in nguoi:                       # 25/12 đợt 3: xem lại cả cảnh quanh câu nghi người nói
+            loai = "xem_lai"
+            muc_xl = json.loads(nguoi.split("CẦN XEM LẠI:", 1)[1])
+            ids = [int(x["id"]) for x in muc_xl]
         elif "CẦN SỬA:" in nguoi:
             loai = "sua"
             ids = [int(x["id"]) for x in json.loads(nguoi.split("CẦN SỬA:", 1)[1])]
@@ -172,6 +176,15 @@ class AIGia:
             return 200, {"lines": [{"id": str(x["id"]),
                                     "vi": " ".join(x["vi"].split()[:max(1, int(x["so_tieng_toi_da"]))])}
                                    for x in muc]}
+        if loai == "xem_lai":                             # mặc định: xác nhận nguyên như cũ
+            out = []
+            for x in muc_xl:
+                dong = {k: x.get(k, "") for k in ("id", "nguoi_noi", "nguoi_nghe", "vi")}
+                gd = self.ghi_de["xem_lai"].get(int(x["id"]))
+                if isinstance(gd, dict):
+                    dong.update(gd)
+                out.append(dong)
+            return 200, {"lines": out}
         if loai == "nguoi_noi":
             out = []
             for i in ids:
