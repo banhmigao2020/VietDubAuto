@@ -6,6 +6,9 @@
   "Tự động trọn gói": không chờ, fen sửa sau rồi bấm "Dịch lại theo bảng mới".
 - Soát từng câu AI dịch: người nghe là nữ mà gọi "anh / huynh / chàng...", người nói là nam mà xưng "muội /
   thần thiếp..."; cặp nhân vật có ghi trong bảng mà câu gọi khác bảng; cặp chưa ghi mà đổi cách gọi qua lại.
+- 25/12 (chống nhầm người nói, đợt 1): mỗi nhân vật có thêm "tên gọi khác" (các cách người khác gọi họ bằng chữ Trung,
+  vd 王爷, 小姐, 沈姑娘). Tên trong bảng xưng hô và tên AI ghi ở người nói / người nghe luôn được đổi về đúng tên
+  Hán-Việt trong bảng (doi_ve_ten_bang); tên chữ Hán không nhận ra thì bỏ trống, không giữ nguyên.
 
 Tên phim lấy từ tên file video: 'Thần Y - Tập 3.mp4', 'Thần Y EP03.mp4', '神医 第3集.mp4' -> cùng một phim.
 """
@@ -123,6 +126,7 @@ def chuan_hoa(d: dict) -> dict:
         v = d.get(k)
         return [x for x in v if isinstance(x, dict)][:TOI_DA_DONG] if isinstance(v, list) else []
     nv = [{"ten_trung": _chu(x.get("ten_trung"), 40), "ten_han_viet": _chu(x.get("ten_han_viet"), 60),
+           "ten_goi_khac": _goi_khac_chu(x.get("ten_goi_khac")),
            "gioi_tinh": chuan_gioi(x.get("gioi_tinh")), "than_phan": _chu(x.get("than_phan")),
            "quan_he": _chu(x.get("quan_he"), 300), **({"moi": True} if x.get("moi") else {})} for x in ds("nhan_vat")]
     xh = [{"nguoi_noi": _chu(x.get("nguoi_noi"), 60), "nguoi_nghe": _chu(x.get("nguoi_nghe"), 60),
@@ -136,6 +140,25 @@ def chuan_hoa(d: dict) -> dict:
             "nhan_vat": [x for x in nv if x["ten_trung"] or x["ten_han_viet"]],
             "xung_ho": [x for x in xh if x["nguoi_noi"] and x["nguoi_nghe"]],
             "thuat_ngu": [x for x in tn if x["zh"] and x["vi"]]}
+
+
+_TACH_GOI = re.compile(r"[,，、;；/|]+")
+_HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+
+
+def _goi_khac_chu(x) -> str:
+    """'tên gọi khác' -> một chuỗi 'a, b, c' (AI có thể trả danh sách hoặc chuỗi)."""
+    ds = x if isinstance(x, list) else _TACH_GOI.split(str(x if x is not None else ""))
+    out = []
+    for t in ds:
+        t = _chu(t, 30)
+        if t and t not in out:
+            out.append(t)
+    return ", ".join(out[:12])
+
+
+def ds_goi_khac(nv: dict) -> list[str]:
+    return [t.strip() for t in _TACH_GOI.split(str(nv.get("ten_goi_khac") or "")) if t.strip()]
 
 
 # ---------------- so tên người ----------------
@@ -158,9 +181,31 @@ def cung_nguoi(a: str, b: str) -> bool:
 def tim_nv(bang: dict, ten: str) -> dict | None:
     if not _n(ten):
         return None
+    ten_s = str(ten).strip()
     ung = [x for x in bang.get("nhan_vat") or []
-           if (x.get("ten_trung") and str(ten).strip() == x["ten_trung"]) or cung_nguoi(ten, x.get("ten_han_viet"))]
+           if (x.get("ten_trung") and ten_s == x["ten_trung"]) or cung_nguoi(ten, x.get("ten_han_viet"))]
+    if not ung:                                   # 25/12: tên gọi khác (王爷, 小姐...) chỉ dùng khi chỉ một nhân vật có
+        ung = [x for x in bang.get("nhan_vat") or [] if ten_s in ds_goi_khac(x)]
+        return ung[0] if len(ung) == 1 else None
     return ung[0] if len(ung) == 1 else (next((x for x in ung if _n(x.get("ten_han_viet")) == _n(ten)), None))
+
+
+def doi_ve_ten_bang(bang: dict, ten: str) -> tuple[str, bool]:
+    """Tên AI ghi (người nói / người nghe) -> (tên Hán-Việt đúng như bảng, nghi).
+    Nhận ra nhân vật (theo tên Hán-Việt, tên Trung, tên gọi khác) -> tên Hán-Việt trong bảng.
+    Tên còn chữ Hán mà không nhận ra -> ("", True): không để tên chữ Hán lọt ra cột NGUOI_NOI.
+    Tên Việt không có trong bảng (vai phụ: lính canh, thái giám...) -> giữ nguyên, nghi = True."""
+    ten = _chu(ten, 60)
+    if not ten:
+        return "", False
+    if not (bang or {}).get("nhan_vat"):
+        return ten, False
+    nv = tim_nv(bang, ten)
+    if nv and nv.get("ten_han_viet"):
+        return nv["ten_han_viet"], False
+    if _HAN.search(ten):
+        return "", True
+    return ten, True
 
 
 def tim_cap(bang: dict, noi: str, nghe: str) -> dict | None:
@@ -171,8 +216,27 @@ def tim_cap(bang: dict, noi: str, nghe: str) -> dict | None:
 
 
 # ---------------- trộn phần bổ sung vào bảng ----------------
+def _doi_ten_cap(bang: dict, x: dict) -> None:
+    """Tên trong một cặp xưng hô ghi bằng chữ Hán / tên gọi khác -> tên Hán-Việt của nhân vật đó (nếu nhận ra)."""
+    for k in ("nguoi_noi", "nguoi_nghe"):
+        nv = tim_nv(bang, x.get(k) or "")
+        if nv and nv.get("ten_han_viet"):
+            x[k] = nv["ten_han_viet"]
+
+
+def chuan_ten_xung_ho(bang: dict) -> int:
+    """Đổi mọi tên chữ Hán còn sót trong bảng xưng hô về tên Hán-Việt (bảng lập từ bản cũ). Trả số chỗ đã đổi."""
+    doi = 0
+    for x in bang.get("xung_ho") or []:
+        cu = (x.get("nguoi_noi"), x.get("nguoi_nghe"))
+        _doi_ten_cap(bang, x)
+        doi += cu != (x.get("nguoi_noi"), x.get("nguoi_nghe"))
+    return doi
+
+
 def tron(bang: dict, moi: dict, danh_dau_moi: bool) -> int:
-    """Thêm nhân vật / cặp xưng hô / thuật ngữ CHƯA có. Không bao giờ sửa mục đã có (fen có thể đã sửa tay)."""
+    """Thêm nhân vật / cặp xưng hô / thuật ngữ CHƯA có. Không bao giờ sửa mục đã có (fen có thể đã sửa tay),
+    trừ việc đổi tên chữ Hán trong bảng xưng hô về tên Hán-Việt."""
     moi = chuan_hoa(moi)
     them = 0
     for k in ("boi_canh", "thoi_dai"):
@@ -188,6 +252,7 @@ def tron(bang: dict, moi: dict, danh_dau_moi: bool) -> int:
             bang["nhan_vat"].append({**x, **({"moi": True} if danh_dau_moi else {})})
             them += 1
     for x in moi["xung_ho"]:
+        _doi_ten_cap(bang, x)
         if not tim_cap(bang, x["nguoi_noi"], x["nguoi_nghe"]) and len(bang.setdefault("xung_ho", [])) < TOI_DA_DONG:
             bang["xung_ho"].append({**x, **({"moi": True} if danh_dau_moi else {})})
             them += 1
@@ -196,6 +261,7 @@ def tron(bang: dict, moi: dict, danh_dau_moi: bool) -> int:
                 len(bang["thuat_ngu"]) < TOI_DA_DONG:
             bang["thuat_ngu"].append(x)
             them += 1
+    chuan_ten_xung_ho(bang)
     return them
 
 
