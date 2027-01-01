@@ -161,9 +161,9 @@ def uoc_con_lai(v: dict, cfg: dict, lich_su: dict[str, float]) -> float | None:
 def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
     from .web_bang_nhan_vat import gan_bang_nhan_vat
     from .web_dich_ai import KHUNG_AI, gan_dich_ai
-    from .web_logo import KHUNG_LOGO, gan_logo
+    from .web_logo import KHUNG_LOGO
+    from .web_nhac_nen import KHUNG_NHAC
     gan_dich_ai(app, cfg)
-    gan_logo(app, cfg, kho)
     gan_bang_nhan_vat(app, cfg, kho, bo)
     cfg_path = Path(cfg["_config_path"])
 
@@ -173,7 +173,8 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
 
     @app.get("/cai_dat")
     def trang_cai_dat():
-        return TRANG_CAI_DAT.replace("__PHIEN_BAN__", PHIEN_BAN).replace("</html>", KHUNG_LOGO + KHUNG_AI + "</html>")
+        return TRANG_CAI_DAT.replace("__PHIEN_BAN__", PHIEN_BAN).replace(
+            "</html>", KHUNG_LOGO + KHUNG_NHAC + KHUNG_AI + "</html>")
 
     @app.get("/nhat_ky")
     def trang_nhat_ky():
@@ -185,7 +186,7 @@ def gan_trang_chinh(app: Flask, cfg: dict, kho, bo) -> None:
         return jsonify({str(v["id"]): uoc_con_lai(v, cfg, ls) for v in kho.tat_ca() if v["trang_thai"] == "dang_xu_ly"})
 
     THU_MUC = {"video_goc": "input_dir", "can_dich": "can_dich_dir", "da_dich": "da_dich_dir",
-               "thanh_pham": "output_dir"}
+               "thanh_pham": "output_dir", "nhac_nen": "nhac_dir"}
 
     @app.post("/api/mo_thu_muc/<ten>")
     def mo_thu_muc(ten: str):

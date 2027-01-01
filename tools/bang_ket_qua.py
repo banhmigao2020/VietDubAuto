@@ -34,6 +34,7 @@ MO_TA = {
     "E03": "Logo kênh: tắt thì video như cũ; bật mà mất ảnh thì báo rõ",
     "E04": "Logo kênh: ghép thật, kể cả phim đổi cỡ hình giữa chừng",
     "E05": "Logo kênh: tải ảnh, xem thử, lưu trên trang Cài đặt",
+    "E06": "Logo kênh: chỉnh riêng từng video, xuất lại chỉ vẽ lại hình",
     "R01": "Lồng tiếng lại video đã xong với câu sửa: không quét chữ lại, câu khác giữ nguyên",
     "R02": "Làm lại từ đầu video đã xong: tự đưa video gốc về, tự trả bản dịch, chạy xong lại",
     "R03": "Đã dọn dữ liệu tạm: chỉ còn nút Làm lại từ đầu",

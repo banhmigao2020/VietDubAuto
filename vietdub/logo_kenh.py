@@ -60,6 +60,30 @@ def cau_hinh(cfg: dict, rieng: dict | None = None) -> dict:
     return {**MAC_DINH, **(cfg.get("logo") or {}), **(rieng or {})}
 
 
+def rieng_cua_video(thu_muc: Path) -> dict:
+    """Phần chỉnh riêng của một video (khóa 'logo' trong tuy_chon.json) để đè lên cài đặt chung; {} = theo chung."""
+    from .core.nhac_nen import doc_tuy_chon
+    r = doc_tuy_chon(thu_muc).get("logo") or {}
+    if r.get("kieu") == "tat":
+        return {"bat": False}
+    if r.get("kieu") == "rieng":
+        return {"bat": True, **{k: r[k] for k in ("goc", "co", "do_mo") if k in r}}
+    return {}
+
+
+def dau_logo(cfg: dict, rieng: dict | None = None) -> list | None:
+    """Dấu nhận biết logo sẽ vẽ (góc, cỡ, độ đậm, ảnh nào); None = không có logo."""
+    ch = cau_hinh(cfg, rieng)
+    if not ch["bat"]:
+        return None
+    try:
+        st = tep_logo(cfg).stat()
+        anh = [st.st_size, st.st_mtime_ns]
+    except OSError:
+        anh = []
+    return [ch["goc"], ch["co"], ch["do_mo"], *anh]
+
+
 def luu_anh(cfg: dict, du_lieu: bytes) -> Path:
     """Nhận ảnh fen tải lên (PNG, JPG, WEBP), lưu thành PNG. Ảnh hỏng -> LoiLogo, giữ nguyên logo cũ."""
     from PIL import Image, ImageOps

@@ -17,6 +17,10 @@ _work/**
 Giong mau/**
 !Giong mau/DAT_FILE_giong.wav_VAO_DAY.txt
 
+# Nhạc nền của bạn (chỉ giữ file hướng dẫn)
+Nhạc nền/**
+!Nhạc nền/BO_FILE_NHAC_VAO_DAY.txt
+
 # Mọi file âm thanh / video ở bất kỳ đâu
 *.mp4
 *.mkv

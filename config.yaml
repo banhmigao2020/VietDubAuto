@@ -82,6 +82,12 @@ dub:
   goc_db: -18                    # VietDubAuto: tiếng gốc nhỏ ĐỀU cả video ở mức này (dB), dưới giọng thuyết minh
   voice_gain_db: 0
 
+# Nhạc nền chung cho mọi video — chỉnh ở trang Cài đặt (có nghe thử). Từng video đổi riêng được ở trang của video đó.
+nhac_nen:
+  bat: false
+  file: ""                       # tên bài trong thư mục "Nhạc nền"
+  am_luong: 20                   # 0-100; 100 = to ngang giọng thuyết minh
+
 # ---- Giai đoạn 5: phụ đề che đè ----
 subtitle:
   # Câu đọc được bằng OCR: hộp che dùng tọa độ chữ Trung đo thật. Câu từ Excel: dùng 2 số ước lượng dưới đây

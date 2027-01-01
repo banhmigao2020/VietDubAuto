@@ -116,3 +116,57 @@ def test_E05_trang_cai_dat(mt):
     assert _post(mt, "/api/logo", {"bat": True, "goc": "tren_trai", "co": 0.15, "do_mo": 0.7})[1]["ok"]
     assert yaml.safe_load((mt.goc / "cai_dat.yaml").read_text(encoding="utf-8")) == {
         "logo": {"bat": True, "goc": "tren_trai", "co": 0.15, "do_mo": 0.7}}
+
+
+@can_ffmpeg
+def test_E06_chinh_rieng_tung_video(tao_mt):
+    """Chạy thật: logo theo cài đặt chung, xem thử trên phim thật, đổi riêng rồi xuất lại, và đổi nhạc sau khi đổi logo."""
+    import base64
+    import json
+
+    from test_gd2_dich_ngoai import _excel_dich, _mo as mo_video
+    from test_gd3a_sua_ban_dich import _get, _post
+
+    def la_do(tp, goc: str) -> bool:
+        ra = subprocess.run(["ffmpeg", "-v", "error", "-ss", "2", "-i", str(tp), "-frames:v", "1", "-c:v", "png", "-f",
+                             "image2pipe", "-"], capture_output=True, check=True).stdout
+        im = Image.open(io.BytesIO(ra)).convert("RGB")
+        x, y = lk.vi_tri(goc, *im.size, 40, 40)
+        r, g, _ = im.getpixel((x + 20, y + 20))
+        return r > 180 and g < 90
+
+    def cho_xong():
+        mt.cho_tt(ten, ("cho", "dang_xu_ly"), 30)
+        mt.cho_tt(ten, "xong", 120)
+
+    mt, ten, v = mo_video(tao_mt)
+    url = f"/api/video/{v['id']}/logo"
+    assert "Logo kênh của video này" in _get(mt, f"/video/{v['id']}")[1].decode("utf-8")
+    assert _post(mt, url, {"kieu": "rieng", "goc": "tren_trai"})[0] == 400, "chưa có ảnh logo"
+    assert _post(mt, "/api/logo/anh", {"anh": base64.b64encode(_anh()).decode()})[1]["ok"]
+    assert _post(mt, "/api/logo", {"bat": True, "goc": "tren_phai", "do_mo": 1})[1]["ok"]
+    ma, noi, _ = _get(mt, f"/api/logo/xem_thu?vid={v['id']}")
+    assert ma == 200 and Image.open(io.BytesIO(noi)).getpixel((5, 5)) != (88, 96, 108), "xem thử trên hình của phim"
+    _excel_dich(mt, v, "ban dich.xlsx")
+    mt.cho_tt(ten, "xong", 240)
+    tp = mt.ra / "Tập 01 – Phim thử_VI.mp4"
+    assert la_do(tp, "tren_phai") and not la_do(tp, "tren_trai")
+    am = (mt.thu_muc_cua(ten) / "am_thanh_tron.pcm").stat().st_mtime_ns
+
+    ma, kq = _post(mt, url, {"kieu": "rieng", "goc": "tren_trai", "trang_thai": "xong"})
+    assert ma == 200 and kq["xuat_lai"], kq
+    cho_xong()
+    assert la_do(tp, "tren_trai") and not la_do(tp, "tren_phai")
+    assert (mt.thu_muc_cua(ten) / "am_thanh_tron.pcm").stat().st_mtime_ns == am, "chỉ ghép lại hình, không trộn lại tiếng"
+    assert json.loads(_get(mt, url)[1])["kieu"] == "rieng"
+
+    assert _post(mt, url, {"kieu": "chung", "trang_thai": "xong"})[0] == 200
+    cho_xong()
+    # đổi logo chung rồi chỉ trộn lại nhạc: không được chép hình cũ còn logo ở góc cũ
+    assert _post(mt, "/api/logo", {"goc": "duoi_trai"})[1]["ok"]
+    assert _post(mt, f"/api/video/{v['id']}/nhac_nen", {"kieu": "tat", "trang_thai": "xong"})[0] == 200
+    cho_xong()
+    assert la_do(tp, "duoi_trai") and not la_do(tp, "tren_phai")
+    assert _post(mt, url, {"kieu": "tat", "trang_thai": "xong"})[0] == 200
+    cho_xong()
+    assert not any(la_do(tp, g) for g in lk.GOC)

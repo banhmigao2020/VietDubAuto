@@ -10,6 +10,8 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, request
 
 from . import logo_kenh as lk
+from .core.dieuphoi import LoiThaoTac
+from .core.nhac_nen import doc_tuy_chon
 from .web_dich_ai import _json, luu_cai_dat
 
 _KHONG_CUA_SO = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -36,7 +38,13 @@ def _khung_hinh(cfg: dict, v: dict) -> bytes | None:
     return r.stdout if r.returncode == 0 and r.stdout else None
 
 
-def gan_logo(app: Flask, cfg: dict, kho) -> None:
+def gan_logo(app: Flask, cfg: dict, kho, bo) -> None:
+    def _video(vid: int) -> dict:
+        v = next((x for x in kho.tat_ca() if x["id"] == vid), None)
+        if v is None:
+            abort(404)
+        return v
+
     @app.get("/api/logo")
     def doc_logo():
         return jsonify({**{k: lk.cau_hinh(cfg)[k] for k in lk.MAC_DINH}, "co_anh": lk.tep_logo(cfg).exists(),
@@ -88,6 +96,35 @@ def gan_logo(app: Flask, cfg: dict, kho) -> None:
         khung = next((k for k in (_khung_hinh(cfg, v) for v in sorted(ds, key=lambda v: -v["id"])[:3]) if k), None)
         return Response(lk.xem_thu(khung, tep, ch), mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/video/<int:vid>/logo")
+    def doc_logo_video(vid: int):
+        r = doc_tuy_chon(Path(cfg["work_dir"]) / _video(vid)["thu_muc_tam"]).get("logo") or {}
+        chung = lk.cau_hinh(cfg)
+        return jsonify({"kieu": r.get("kieu", "chung"), "co_anh": lk.tep_logo(cfg).exists(), "cac_goc": lk.GOC,
+                        "chung": chung, **{k: r.get(k, chung[k]) for k in ("goc", "co", "do_mo")}})
+
+    @app.post("/api/video/<int:vid>/logo")
+    def ghi_logo_video(vid: int):
+        _video(vid)
+        b = _json()
+        if b is None:
+            return jsonify({"ok": False, "loi": "Yêu cầu không hợp lệ"}), 400
+        kieu = b.get("kieu")
+        try:
+            if kieu not in ("chung", "rieng", "tat"):
+                raise lk.LoiLogo("Kiểu logo phải là chung, rieng hoặc tat.")
+            chon = {"kieu": kieu}
+            if kieu == "rieng":
+                if not lk.tep_logo(cfg).exists():
+                    raise lk.LoiLogo("Chưa có ảnh logo: vào Cài đặt tải ảnh lên trước.")
+                chon.update(lk.kiem_tra({k: b[k] for k in ("goc", "co", "do_mo") if k in b}))
+            kq = bo.goi("xuat_lai", vid, b.get("trang_thai"), du_lieu={"tuy_chon": {"logo": chon}, "tu_buoc": "ghep"})
+        except lk.LoiLogo as e:
+            return jsonify({"ok": False, "loi": str(e)}), 400
+        except LoiThaoTac as e:
+            return jsonify({"ok": False, "loi": e.thong_bao}), e.ma_http
+        return jsonify({"ok": True, **kq})
+
 
 KHUNG_LOGO = """<h3 id="logo">Logo kênh ở góc video</h3>
 <p class="gc">Logo hiện suốt video thành phẩm. Nên dùng ảnh PNG nền trong suốt. Góc dưới dễ đụng phụ đề, nên chọn góc trên.
@@ -115,4 +152,32 @@ for(const k of ['goc','co','do_mo'])lg(k).oninput=lg_ve;
 async function luu_logo(){const j=await lg_post('/api/logo',{bat:lg('bat').checked,goc:lg('goc').value,co:+lg('co').value,do_mo:+lg('do_mo').value});
  lg('tb').textContent=j.ok?'Đã lưu. Áp dụng cho video ghép từ bây giờ.':j.loi}
 tai_logo();
+</script>"""
+
+
+KHUNG_LOGO_VIDEO = """<details id="hop_logo"><summary>🏷 Logo kênh của video này</summary>
+<p><select id="lg_kieu" onchange="lg_ve()" aria-label="Kiểu logo"><option value="chung">Theo cài đặt chung</option><option value="rieng">Chỉnh riêng cho video này</option><option value="tat">Không có logo</option></select>
+<span id="lg_rieng"><select id="lg_goc" onchange="lg_ve()" aria-label="Góc đặt logo"></select>
+<label>Cỡ <input type="range" id="lg_co" min="0.04" max="0.3" step="0.01" style="vertical-align:middle" oninput="lg_ve()"> <b id="lg_co_so"></b></label>
+<label>Độ đậm <input type="range" id="lg_do_mo" min="0.1" max="1" step="0.05" style="vertical-align:middle" oninput="lg_ve()"> <b id="lg_do_mo_so"></b></label></span>
+<span class="gc" id="lg_chung"></span></p>
+<p><button class="nut chinh" id="lg_luu" onclick="luu_logo()">Lưu logo</button> <span id="lg_tb"></span><br>
+<span class="gc">Video đã xong: chỉ ghép lại hình rồi xuất lại, không dịch hay tạo giọng lại. Đổi ảnh logo ở <a href="/cai_dat#logo">Cài đặt</a>.</span></p>
+<img id="lg_xem" alt="Xem thử logo trên một khung hình" style="display:none;max-width:560px;width:100%;border:1px solid #ccc"></details>
+<script>
+let LOGO=null,lg_hen=0;const lg=k=>document.getElementById('lg_'+k);
+const lg_chon=()=>({goc:lg('goc').value,co:+lg('co').value,do_mo:+lg('do_mo').value});
+function lg_ve(){const k=lg('kieu').value,c=LOGO.chung,hien=LOGO.co_anh&&(k=='rieng'||(k=='chung'&&c.bat));
+ lg('rieng').style.display=k=='rieng'?'':'none';lg('co_so').textContent=Math.round(lg('co').value*100)+'%';lg('do_mo_so').textContent=Math.round(lg('do_mo').value*100)+'%';
+ lg('chung').textContent=!LOGO.co_anh&&k!='tat'?'Chưa có ảnh logo, vào Cài đặt tải lên trước.':k!='chung'?'':c.bat?`Đang là: góc ${LOGO.cac_goc[c.goc].toLowerCase()}`:'Đang là: không có logo';
+ lg('xem').style.display=hien?'block':'none';clearTimeout(lg_hen);
+ if(hien)lg_hen=setTimeout(()=>{const x=k=='rieng'?lg_chon():{goc:c.goc,co:c.co,do_mo:c.do_mo};lg('xem').src='/api/logo/xem_thu?'+new URLSearchParams({...x,vid:VID,t:Date.now()})},250)}
+async function tai_logo(){LOGO=await (await fetch(`/api/video/${VID}/logo`)).json();
+ lg('goc').innerHTML=Object.entries(LOGO.cac_goc).map(([k,t])=>`<option value="${k}">${e(t)}</option>`).join('');
+ lg('kieu').value=LOGO.kieu;lg('goc').value=LOGO.goc;lg('co').value=LOGO.co;lg('do_mo').value=LOGO.do_mo;lg_ve()}
+function logo_nut(tt){lg('luu').textContent=tt=='xong'?'Gắn logo và xuất lại':'Lưu logo';lg('luu').disabled=tt=='dang_xu_ly'}
+async function luu_logo(){if(!LOGO)return;const tt=D?D.trang_thai:undefined;if(tt=='xong'&&!confirm('Ghép lại hình và xuất lại video này? Bản thành phẩm cũ sẽ được thay.'))return;
+ const j=await (await fetch(`/api/video/${VID}/logo`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kieu:lg('kieu').value,...lg_chon(),trang_thai:tt})})).json();
+ lg('tb').textContent=j.ok?(j.xuat_lai?'Đã lưu. Video vào hàng chờ để ghép lại.':'Đã lưu. Logo sẽ được gắn khi video tới bước Ghép video.'):j.loi;if(j.ok)tai()}
+document.getElementById('hop_logo').addEventListener('toggle',()=>{if(!LOGO)tai_logo()});
 </script>"""

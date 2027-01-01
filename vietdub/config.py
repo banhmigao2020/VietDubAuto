@@ -4,7 +4,8 @@ import yaml
 
 DEFAULTS = {
     "paths": {"input_dir": "Video gốc", "output_dir": "Video thành phẩm", "work_dir": "_work",
-              "script_subdir": "kich_ban", "can_dich_dir": "1. Can dich", "da_dich_dir": "2. Da dich"},
+              "script_subdir": "kich_ban", "can_dich_dir": "1. Can dich", "da_dich_dir": "2. Da dich",
+              "nhac_dir": "Nhạc nền"},
     "ffmpeg": {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe", "video_encoder": "libx264", "crf": 20,
                "preset": "veryfast", "audio_bitrate": "192k"},
     # Lượt 1 (bản làm lại, GĐ2): quét chữ -> nghe tiếng -> xuất file cần dịch cho ChatGPT / Claude
@@ -54,6 +55,8 @@ DEFAULTS = {
                   "rut_gon_ai": True},       # câu vẫn bị cắt đuôi -> nhờ AI rút gọn (nếu đã cài AI dịch)
     "dub": {"bed": "duck", "duck_db": -17.0, "goc_db": -18.0, "voice_gain_db": 0.0, "pad": 0.15, "min_gap": 0.12,
             "separator_model": "UVR-MDX-NET-Inst_HQ_3.onnx"},
+    # Nhạc nền chung cho mọi video: bài trong thư mục "Nhạc nền", âm lượng 0-100 (xem core/nhac_nen.py)
+    "nhac_nen": {"bat": False, "file": "", "am_luong": 20},
 }
 
 
@@ -88,9 +91,10 @@ def load_config(path: str | Path) -> dict:
     cfg["script_dir"] = cfg["input_dir"] / p.get("script_subdir", "kich_ban")
     cfg["can_dich_dir"] = (root / p.get("can_dich_dir", "1. Can dich")).resolve()
     cfg["da_dich_dir"] = (root / p.get("da_dich_dir", "2. Da dich")).resolve()
+    cfg["nhac_dir"] = (root / p.get("nhac_dir", "Nhạc nền")).resolve()
     cfg["voice_wav"] = (root / cfg["tts"]["voice_wav"]).resolve()
     for d in (cfg["input_dir"], cfg["output_dir"], cfg["work_dir"], cfg["script_dir"], cfg["can_dich_dir"],
-              cfg["da_dich_dir"]):
+              cfg["da_dich_dir"], cfg["nhac_dir"]):
         d.mkdir(parents=True, exist_ok=True)
     (cfg["input_dir"] / "_da_xu_ly").mkdir(exist_ok=True)
     return cfg
