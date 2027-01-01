@@ -1,5 +1,5 @@
-"""Kiểm thử logo kênh ở góc video: L01 cỡ / góc / độ mờ · L02 tải ảnh · L03 tắt thì không đổi gì, bật mà mất ảnh thì báo
-· L04 ghép thật bằng ffmpeg, kể cả phim đổi cỡ hình giữa chừng."""
+"""Kiểm thử logo kênh ở góc video: E01 cỡ / góc / độ mờ · E02 tải ảnh · E03 tắt thì không đổi gì, bật mà mất ảnh thì báo
+· E04 ghép thật bằng ffmpeg, kể cả phim đổi cỡ hình giữa chừng."""
 from __future__ import annotations
 
 import io
@@ -25,7 +25,7 @@ def _cfg(tmp_path, **logo) -> dict:
     return {"_config_path": tmp_path / "config.yaml", "logo": logo}
 
 
-def test_L01_co_goc_do_mo(tmp_path):
+def test_E01_co_goc_do_mo(tmp_path):
     cfg = _cfg(tmp_path)
     ch = {**lk.MAC_DINH, "co": 0.1, "do_mo": 0.5}
     tep = lk.luu_anh(cfg, _anh())
@@ -37,7 +37,7 @@ def test_L01_co_goc_do_mo(tmp_path):
         "tren_trai": (30, 30), "tren_phai": (870, 30), "duoi_trai": (30, 920), "duoi_phai": (870, 920)}
 
 
-def test_L02_tai_anh_len(tmp_path):
+def test_E02_tai_anh_len(tmp_path):
     cfg = _cfg(tmp_path)
     vien = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
     vien.paste((0, 255, 0, 255), (100, 150, 300, 250))
@@ -54,7 +54,7 @@ def test_L02_tai_anh_len(tmp_path):
         assert im.format == "PNG"
 
 
-def test_L03_bat_tat_va_gia_tri_sai(tmp_path):
+def test_E03_bat_tat_va_gia_tri_sai(tmp_path):
     assert lk.bo_loc("ass=phu_de.ass", tmp_path, 1280, 720, _cfg(tmp_path)) == "ass=phu_de.ass", "mặc định tắt"
     bat = _cfg(tmp_path, bat=True)
     with pytest.raises(lk.LoiLogo):
@@ -70,7 +70,7 @@ def test_L03_bat_tat_va_gia_tri_sai(tmp_path):
 
 
 @can_ffmpeg
-def test_L04_ghep_that_ca_khi_doi_co_hinh(tmp_path):
+def test_E04_ghep_that_ca_khi_doi_co_hinh(tmp_path):
     from vietdub.ffmpeg_tools import run_ffmpeg
     for ten, w, h in (("a", 1280, 720), ("b", 1920, 1080)):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=gray:s={w}x{h}:d=2:r=10",
@@ -92,7 +92,7 @@ def test_L04_ghep_that_ca_khi_doi_co_hinh(tmp_path):
         assert abs(x0 - 1186) <= 4 and abs(y0 - 22) <= 4 and abs(x1 - 1258) <= 4 and abs(y1 - 94) <= 4, (luc, x0, y0, x1, y1)
 
 
-def test_L05_trang_cai_dat(mt):
+def test_E05_trang_cai_dat(mt):
     import base64
     import json
 
