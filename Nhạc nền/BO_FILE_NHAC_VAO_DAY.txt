@@ -1,0 +1,2 @@
+Bỏ file nhạc (mp3, wav, m4a, flac...) vào thư mục này, rồi mở trang Cài đặt của VietDubAuto, mục "Nhạc nền" để chọn bài và chỉnh âm lượng.
+Đăng YouTube / TikTok thì nên dùng nhạc không dính bản quyền.

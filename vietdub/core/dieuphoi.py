@@ -50,6 +50,8 @@ DUOC_PHEP = {
     "dich_ai": {"cho_ban_dich"},                    # phần 2.5: gửi AI dịch (song song với cách dịch thủ công)
     "dich_lai_bang": {"xong", "cho_ban_dich"},      # phần 2.7: fen sửa bảng nhân vật -> AI dịch lại đúng các câu
                                                     # bị ảnh hưởng, rồi lồng tiếng lại (trang Bảng nhân vật)
+    # 01/01: đổi tùy chọn riêng của video (nhạc nền...). Video đã xong: xuất lại từ bước cần, không tạo giọng lại
+    "xuat_lai": {"xong", "cho", "tam_dung", "cho_ban_dich", "dang_dich_ai", "loi_thu_lai", "loi_can_xem"},
     "dung_ai": {"dang_dich_ai"},
     "don_dep": {"xong"},
     "an_khoi_ds": {"xong", "loi_can_xem", "da_loai_bo"},  # 11/12: ẩn khỏi danh sách (dọn luôn dữ liệu tạm); 18/12: + đã loại bỏ; video lỗi
@@ -69,9 +71,9 @@ def cau_hinh_dieu_phoi(cfg: dict) -> dict:
     return {**MAC_DINH, **(cfg.get("dieu_phoi") or {})}
 
 
-LENH_CO_DU_LIEU = {"sua_ban_dich"}
+LENH_CO_DU_LIEU = {"sua_ban_dich", "xuat_lai"}
 LOI_MAT_GOC = "Không còn thấy file gốc trong Video gốc"
-LENH_AN = {"sua_ban_dich", "dich_lai_bang"}          # thao tác của màn hình chi tiết / trang bảng nhân vật
+LENH_AN = {"sua_ban_dich", "dich_lai_bang", "xuat_lai"}          # thao tác của màn hình chi tiết / trang bảng nhân vật
 
 
 def nut_duoc_bam(v: dict, ca_an: bool = False) -> list[str]:
@@ -80,7 +82,7 @@ def nut_duoc_bam(v: dict, ca_an: bool = False) -> list[str]:
         out = [k for k in out if k != "an_khoi_ds"]
     if v.get("da_don"):
         # đã dọn tạm: chỉ còn làm lại từ đầu
-        out = [k for k in out if k not in ("don_dep", "long_tieng_lai", "sua_quet_chu")]
+        out = [k for k in out if k not in ("don_dep", "long_tieng_lai", "sua_quet_chu", "xuat_lai")]
     return out
 
 
@@ -914,8 +916,50 @@ class BoDieuPhoi(threading.Thread):
             self._bd_can_xet.add(v["id"])
         return {"so_cau_sua": len(sua)}
 
+    def _lenh_xuat_lai(self, v: dict, du_lieu: dict):
+        """Ghi tùy chọn riêng của video ({"tuy_chon": {khóa: giá trị}}) rồi làm lại từ `tu_buoc` ("tron_am" = đổi tiếng,
+        "ghep" = chỉ đổi hình). Video chưa xong: chỉ lưu, tới bước đó sẽ dùng. Giọng và bản dịch giữ nguyên."""
+        from .luot2 import F_HINH_CU
+        from .nhac_nen import ghi_tuy_chon
+        tu_buoc = du_lieu.get("tu_buoc", "tron_am")
+        if tu_buoc not in ("tron_am", "ghep"):
+            raise LoiThaoTac(f"Bước không hợp lệ: {tu_buoc}", 400)
+        tm = self._thu_muc_cua(v)
+        xong = v["trang_thai"] == "xong"
+        if xong:
+            giong = self._doc_json(tm / "giong.json")
+            if not (tm / "xong_phu_de").exists() or not (tm / "phu_de.ass").exists() or (
+                    giong and not (tm / "ranh_giong.pcm").exists() and not (tm / "ranh_giong.wav").exists()):
+                raise LoiThaoTac("Dữ liệu tạm của video này không còn (đã dọn?) — dùng 'Làm lại từ đầu'.", 409)
+            self._dua_goc_ve(v)
+        tm.mkdir(parents=True, exist_ok=True)
+        ghi_tuy_chon(tm, du_lieu.get("tuy_chon") or {})
+        if tu_buoc == "ghep":
+            (tm / F_HINH_CU).unlink(missing_ok=True)         # hình đổi: phải vẽ lại
+        elif xong:
+            g = self._doc_json(tm / "ghep.json")
+            try:
+                st = Path(g["thanh_pham"]).stat()
+                if g.get("kich_thuoc", st.st_size) == st.st_size:
+                    fileops.ghi_nguyen_tu(tm / F_HINH_CU, json.dumps(
+                        {"file": g["thanh_pham"], "dau": [st.st_size, st.st_mtime_ns]}, ensure_ascii=False))
+            except (KeyError, OSError):
+                pass                                         # không còn bản cũ: ghép lại cả hình
+        for b in ("tron_am", "ghep") if tu_buoc == "tron_am" else ("ghep",):
+            (tm / f"xong_{b}").unlink(missing_ok=True)
+        if xong:
+            (tm / "ghep.json").unlink(missing_ok=True)
+            self.kho.cap_nhat(v["id"], trang_thai="cho", vi_tri=self._vi_tri_dau() - 1, so_lan_thu=0, loi="", buoc="",
+                              phan_tram=0, thu_lai_luc=None, ten_trong_da_xu_ly="", goc_chua_chuyen=0,
+                              ghi_chu="Xuất lại video (giữ bản dịch và giọng)")
+        return {"xuat_lai": xong}
+
     def _lenh_lam_lai(self, v: dict):
+        from .nhac_nen import doc_tuy_chon, ghi_tuy_chon
+        rieng = doc_tuy_chon(self._thu_muc_cua(v))           # nhạc nền... fen chọn riêng cho video: giữ lại
         self._xoa_tam_hoac_bao(v, "làm lại từ đầu")
+        if rieng:
+            ghi_tuy_chon(self._thu_muc_cua(v), rieng)
         if v["trang_thai"] == "xong":
             try:
                 self._dua_goc_ve(v)
