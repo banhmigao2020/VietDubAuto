@@ -324,8 +324,13 @@ class Luot2(Luot1):
     # ---------------- 5. ghép video ----------------
     def ghep(self) -> str:
         from ..ffmpeg_tools import encoder_args, probe, run_ffmpeg
+        from ..logo_kenh import LoiLogo, bo_loc
         info = self._info()
         ff = self.cfg["ffmpeg"]
+        try:
+            loc = bo_loc("ass=phu_de.ass", self.thu_muc, int(info["width"]), int(info["height"]), self.cfg)
+        except LoiLogo as e:
+            raise can_xem("ghep", str(e), "Vào Cài đặt tải lại ảnh logo (hoặc tắt logo), rồi bấm Chạy tiếp.")
         ra_dir: Path = self.cfg["output_dir"]
         ra_dir.mkdir(parents=True, exist_ok=True)
         ten = ten_thanh_pham(self.video.name)
@@ -337,7 +342,7 @@ class Luot2(Luot1):
             vao_am = ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", str(am)]
         else:                                                # trộn bằng bản cũ (trước 10/12)
             vao_am = ["-i", str(self.thu_muc / "am_thanh_tron.wav")]
-        args = ["-i", str(self.video), *vao_am, "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=phu_de.ass",
+        args = ["-i", str(self.video), *vao_am, "-map", "0:v:0", "-map", "1:a:0", "-vf", loc,
                 *encoder_args("libx264", int(ff.get("crf", 20)), str(ff.get("preset", "veryfast"))),
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", str(ff.get("audio_bitrate", "192k")),
                 "-t", f"{float(info['duration']):.3f}", "-movflags", "+faststart", "-f", "mp4", str(tam)]
