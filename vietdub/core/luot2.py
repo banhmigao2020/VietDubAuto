@@ -24,6 +24,7 @@ from .luot1 import Luot1, can_xem, doi_giay, tam_thoi
 _KHONG_CUA_SO = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 BUOC_LUOT_2 = [("tao_giong", "Tạo giọng"), ("xep_giong", "Xếp lịch giọng"), ("tron_am", "Trộn âm"),
                ("phu_de", "Phụ đề"), ("ghep", "Ghép video")]
+F_HINH_CU = "hinh_cu.json"                         # có = lần ghép tới chép lại hình của thành phẩm cũ
 _luot1.TEN_BUOC.update(dict(BUOC_LUOT_2))         # thông báo lỗi / đo thời gian ghi đúng tên bước
 
 
@@ -241,6 +242,7 @@ class Luot2(Luot1):
         Việt. 20/12 (fen duyệt): bỏ cách chỉ hạ ở đoạn có thoại — hết câu thoại tiếng gốc to vọt lên, khó chịu khi xem."""
         info = self._info()
         tong = float(info["duration"])
+        from .nhac_nen import DocNhac, LoiNhac, chon_nhac, chong_meo
         from .xep_giong import SR, _GhiAm
         # 10/12: PCM thô thay cho WAV — phim 711 phút ra ~8 GB âm thanh 2 kênh, WAV chỉ chứa tối đa 4 GB.
         # Video đã xếp giọng bằng bản cũ (ranh_giong.wav) vẫn đọc được.
@@ -252,6 +254,12 @@ class Luot2(Luot1):
         goc_db = float(dc.get("goc_db", -18.0))
         ha = 10 ** (goc_db / 20)
         n = int(math.ceil(tong * SR))
+        loi_nhac = "Chọn lại bài (hoặc tắt nhạc) ở Cài đặt / trang video này rồi bấm '▶ Chạy tiếp'."
+        chon = chon_nhac(self.cfg, self.thu_muc)
+        try:
+            nhac = DocNhac(self.cfg, chon, n) if chon else None
+        except LoiNhac as e:
+            raise can_xem("tron_am", str(e), loi_nhac)
         # đọc từng khối, không nạp cả rãnh vào RAM
         if ranh.exists():
             giong_f = open(ranh, "rb")
@@ -282,13 +290,16 @@ class Luot2(Luot1):
                     if nen.shape[0] < m:
                         nen = np.vstack([nen, np.zeros((m - nen.shape[0], 2), np.float32)])
                     tron += nen * ha
-                dinh = float(np.max(np.abs(tron))) if m else 0.0
-                if dinh > 0.97:                              # chống méo khi cộng giọng + tiếng nền
-                    tron = np.tanh(tron * 0.9) / np.tanh(0.9) * 0.97
-                w.ghi(tron)
+                if nhac is not None:
+                    tron += nhac.doc(m)
+                w.ghi(chong_meo(tron))
                 self._tien_do("tron_am", int(b1 / n * 100))
+        except LoiNhac as e:
+            raise can_xem("tron_am", str(e), loi_nhac)
         finally:
             w.dong()
+            if nhac is not None:
+                nhac.dong()
             if giong_f is not None:
                 giong_f.close()
             if doc is not None:
@@ -296,7 +307,8 @@ class Luot2(Luot1):
                 doc.kill()
                 doc.wait()
         tam.replace(ra)
-        return f"tiếng gốc {goc_db:g} dB cả video"
+        return (f"tiếng gốc {goc_db:g} dB cả video"
+                + (f"; nhạc nền '{chon['file']}' {chon['am_luong']:g}%" if chon else ""))
 
     # ---------------- 4. phụ đề ----------------
     def phu_de(self) -> str:
@@ -304,6 +316,7 @@ class Luot2(Luot1):
         from ..subs import build_ass, build_srt
         from ..subs import sub_cfg
         info = self._info()
+        (self.thu_muc / F_HINH_CU).unlink(missing_ok=True)   # phụ đề làm lại thì phải vẽ lại hình
         lines, chi_che = [], set()
         che_bo = bool(sub_cfg(self.cfg).get("che_cau_bo"))
         for c in self._cau():
@@ -321,11 +334,32 @@ class Luot2(Luot1):
         return (f"{len(lines) - len(chi_che)} câu, che {sum(1 for l in lines if l.cover)} chỗ chữ Trung"
                 + (f", bỏ {so_bo} câu ghi [BỎ]" if so_bo else ""))
 
+    def _hinh_cu(self, tong: float) -> Path | None:
+        """Bản thành phẩm cũ dùng lại được phần hình (bộ điều phối ghi khi chỉ cần trộn lại tiếng), nếu còn nguyên."""
+        from ..ffmpeg_tools import probe
+        d = self._doc(self.thu_muc / F_HINH_CU, {})
+        try:
+            p = Path(d["file"])
+            st = p.stat()
+            if [st.st_size, st.st_mtime_ns] == d["dau"] \
+                    and abs(probe(str(self.cfg["ffmpeg"]["ffprobe"]), p)["duration"] - tong) <= 1.0:
+                return p
+        except (KeyError, OSError, RuntimeError, ValueError):
+            pass
+        return None
+
     # ---------------- 5. ghép video ----------------
     def ghep(self) -> str:
         from ..ffmpeg_tools import encoder_args, probe, run_ffmpeg
+        from ..logo_kenh import LoiLogo, bo_loc, dau_logo, rieng_cua_video
         info = self._info()
         ff = self.cfg["ffmpeg"]
+        rieng = rieng_cua_video(self.thu_muc)
+        logo = dau_logo(self.cfg, rieng)
+        try:
+            loc = bo_loc("ass=phu_de.ass", self.thu_muc, int(info["width"]), int(info["height"]), self.cfg, rieng)
+        except LoiLogo as e:
+            raise can_xem("ghep", str(e), "Vào Cài đặt tải lại ảnh logo (hoặc tắt logo), rồi bấm '▶ Chạy tiếp'.")
         ra_dir: Path = self.cfg["output_dir"]
         ra_dir.mkdir(parents=True, exist_ok=True)
         ten = ten_thanh_pham(self.video.name)
@@ -337,12 +371,22 @@ class Luot2(Luot1):
             vao_am = ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", str(am)]
         else:                                                # trộn bằng bản cũ (trước 10/12)
             vao_am = ["-i", str(self.thu_muc / "am_thanh_tron.wav")]
-        args = ["-i", str(self.video), *vao_am, "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=phu_de.ass",
+        args = ["-i", str(self.video), *vao_am, "-map", "0:v:0", "-map", "1:a:0", "-vf", loc,
                 *encoder_args("libx264", int(ff.get("crf", 20)), str(ff.get("preset", "veryfast"))),
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", str(ff.get("audio_bitrate", "192k")),
                 "-t", f"{float(info['duration']):.3f}", "-movflags", "+faststart", "-f", "mp4", str(tam)]
-        ma, loi = run_ffmpeg(str(ff["ffmpeg"]), args, self.thu_muc, float(info["duration"]),
-                             lambda p: self._tien_do("ghep", p))
+        chay = lambda a: run_ffmpeg(str(ff["ffmpeg"]), a, self.thu_muc, float(info["duration"]),     # noqa: E731
+                                    lambda p: self._tien_do("ghep", p))
+        hinh_cu = self._hinh_cu(float(info["duration"]))
+        if logo != self._doc(self.thu_muc / "logo_da_ghep.json", {}).get("logo"):
+            hinh_cu = None                                   # logo đã đổi từ lần ghép trước: phải vẽ lại hình
+        ma = -1
+        if hinh_cu:                                          # chỉ đổi tiếng: chép nguyên hình của bản cũ, rất nhanh
+            ma, loi = chay(["-i", str(hinh_cu), *vao_am, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+                            "-b:a", str(ff.get("audio_bitrate", "192k")), "-t", f"{float(info['duration']):.3f}",
+                            "-movflags", "+faststart", "-f", "mp4", str(tam)])
+        if ma != 0:
+            ma, loi = chay(args)
         if ma != 0:
             tam.unlink(missing_ok=True)
             raise tam_thoi("ghep", f"FFmpeg ghép video lỗi: {loi.strip()[-300:]}")
@@ -361,7 +405,9 @@ class Luot2(Luot1):
                 raise tam_thoi("ghep", f"File thành phẩm đang mở ở chương trình khác ({e}).",
                                "Đóng trình xem phim đang mở file đó; VietDub sẽ tự thử lại.")
             raise
-        self._ghi("ghep.json", {"thanh_pham": str(dich)})
+        self._ghi("logo_da_ghep.json", {"logo": logo})
+        self._ghi("ghep.json", {"thanh_pham": str(dich), "kich_thuoc": dich.stat().st_size})
+        (self.thu_muc / F_HINH_CU).unlink(missing_ok=True)
         return f"{dich.name} ({doi_giay(ra['duration'])})"
 
 

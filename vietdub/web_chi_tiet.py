@@ -46,7 +46,10 @@ def gan_chi_tiet(app: Flask, cfg: dict, kho, bo) -> None:
     @app.get("/video/<int:vid>")
     def trang_video(vid: int):
         _video(vid)
-        return TRANG_CHI_TIET.replace("__MA_VIDEO__", str(vid))
+        from .web_logo import KHUNG_LOGO_VIDEO
+        from .web_nhac_nen import KHUNG_NHAC_VIDEO
+        return TRANG_CHI_TIET.replace("__MA_VIDEO__", str(vid)).replace("<!--NHAC_NEN-->", KHUNG_NHAC_VIDEO) \
+            .replace("<!--LOGO_KENH-->", KHUNG_LOGO_VIDEO)
 
     @app.get("/api/video/<int:vid>/cau")
     def bang_cau(vid: int):
@@ -294,6 +297,8 @@ pre{background:#f7f7f7;padding:8px;font:12px Consolas,monospace;white-space:pre-
 <div class="gc" id="ghi"></div>
 <details id="hop_buoc"><summary>Các bước xử lý và nhật ký của video này</summary>
 <table class="bc"><tbody id="buoc"></tbody></table><pre id="nk"></pre></details>
+<!--NHAC_NEN-->
+<!--LOGO_KENH-->
 <div id="hop_dan"><b>Dán bản dịch</b> — chép nguyên câu trả lời của ChatGPT / Claude (dòng dạng <code>ID | câu</code>) rồi dán
 vào đây. Phim dài: dán từng phần, mỗi lần một phần.<br><textarea id="dan" placeholder="1 | Bệ hạ, thần có việc gấp cần bẩm báo.&#10;2 | Các ngươi lui xuống trước đi."></textarea><br>
 <button class="nut chinh" onclick="dan()">Nhận bản dịch đã dán</button></div>
@@ -357,7 +362,7 @@ async function tai(){
  document.getElementById('hop_dan').style.display=['cho_ban_dich','dang_dich_ai'].includes(j.trang_thai)?'block':'none';
  const x=document.getElementById('xem');x.style.display=j.co_thanh_pham?'inline-block':'none';x.href=`/api/video/${VID}/thanh_pham`;
  document.getElementById('excel').href=`/api/video/${VID}/excel`;
- const sua_duoc=['xong','cho_ban_dich','dang_dich_ai'].includes(j.trang_thai);document.getElementById('luu').style.display=sua_duoc?'inline-block':'none';
+ const sua_duoc=['xong','cho_ban_dich','dang_dich_ai'].includes(j.trang_thai);document.getElementById('luu').style.display=sua_duoc?'inline-block':'none';nhac_nut(j.trang_thai);logo_nut(j.trang_thai);
  if(dang||!document.activeElement||document.activeElement.tagName!='TEXTAREA')ve();nut();
  setTimeout(tai,['dang_xu_ly','cho','dang_dich_ai'].includes(j.trang_thai)?3000:10000);
 }

@@ -94,6 +94,10 @@ def tao_app(cfg: dict, kho: Kho, bo: BoDieuPhoi, td=None, bao=None) -> Flask:
     from .web_trang_chinh import gan_trang_chinh
     gan_chi_tiet(app, cfg, kho, bo)                 # GĐ3a: sửa bản dịch / nghe thử / dán bản dịch
     gan_trang_chinh(app, cfg, kho, bo)              # GĐ3b: trang chính, cài đặt, nhật ký, đo giọng
+    from .web_nhac_nen import gan_nhac_nen
+    gan_nhac_nen(app, cfg, kho, bo)                 # nhạc nền: cài đặt chung, riêng từng video, nghe thử
+    from .web_logo import gan_logo
+    gan_logo(app, cfg, kho, bo)                     # logo kênh: cài đặt chung, riêng từng video, xem thử
     from .web_nguon import gan_nguon
     gan_nguon(app, cfg, td, bao)                    # 2.8: nguồn theo dõi + Telegram
 

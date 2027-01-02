@@ -16,6 +16,16 @@ Không cần bảng lời. Nếu bạn đặt sẵn `ten_phim.xlsx` cạnh video
 để cửa sổ mở, thả video vào `Video gốc`.
 Lần chạy đầu sẽ tự tải mô hình (cần mạng), nên lâu.
 
+## Nhạc nền
+Bỏ file nhạc vào thư mục `Nhạc nền`, mở trang **⚙ Cài đặt → Nhạc nền**, chọn bài, kéo âm lượng, bấm **Nghe thử** rồi lưu.
+Muốn đổi riêng một video (bài khác, to nhỏ khác, hoặc không nhạc): bấm tên video → **🎵 Nhạc nền của video này**. Video đã
+xong thì chỉ trộn lại tiếng rồi xuất lại, không dịch hay tạo giọng lại.
+
+## Logo kênh ở góc video
+Mở trang **⚙ Cài đặt → Logo kênh ở góc video**: chọn ảnh (nên là PNG nền trong suốt), chọn góc, cỡ, độ đậm, xem thử rồi lưu.
+Muốn đổi riêng một video (góc khác, cỡ khác, hoặc không logo): bấm tên video → **🏷 Logo kênh của video này**. Video đã xong
+thì chỉ ghép lại hình rồi xuất lại, không dịch hay tạo giọng lại.
+
 ## Giao diện web (thay cho chạy CMD)
 Chạy `MO_GIAO_DIEN.bat` — một cửa sổ CMD nhỏ sẽ mở (để yên, đừng tắt) và trình duyệt tự mở ra
 `http://127.0.0.1:5000`. Giao diện có 4 khu:
